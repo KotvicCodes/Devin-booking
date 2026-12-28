@@ -14,8 +14,9 @@ final class AdminAlert
     /**
      * @param  list<string>  $lines
      * @param  ?string  $onceKey  send at most one alert with this key per $hours
+     * @param  bool  $skipQueue  send right away, for alerts that a stuck queue would hold back
      */
-    public static function send(string $subject, array $lines, ?string $onceKey = null, int $hours = 6): void
+    public static function send(string $subject, array $lines, ?string $onceKey = null, int $hours = 6, bool $skipQueue = false): void
     {
         try {
             $recipients = config('mail.crash_emails');
@@ -24,7 +25,8 @@ final class AdminAlert
                 return;
             }
 
-            Mail::to($recipients)->queue(new AdminAlertMail($subject, $lines));
+            $mail = new AdminAlertMail($subject, $lines);
+            $skipQueue ? Mail::to($recipients)->send($mail) : Mail::to($recipients)->queue($mail);
         } catch (Throwable $e) {
             Log::error('Admin alert could not be sent', ['exception' => $e::class]);
         }

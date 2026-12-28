@@ -25,7 +25,7 @@ class CheckHealth extends Command
         array_map($this->warn(...), $problems);
 
         if ($this->option('mail')) {
-            AdminAlert::send('Systém potřebuje pozornost', $problems);
+            AdminAlert::send('Systém potřebuje pozornost', $problems, skipQueue: true);
         }
 
         return self::FAILURE;

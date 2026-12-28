@@ -23,11 +23,14 @@ class BookingCalendarWidget extends FullCalendarWidget
             'locale' => 'cs',
             'firstDay' => 1,
             'initialView' => 'dayGridMonth',
-            'mobileInitialView' => 'listYear',
+            'mobileInitialView' => 'listMonth',
+            'height' => 'auto',
+            'displayEventTime' => false,
+            'listDayFormat' => ['day' => 'numeric', 'month' => 'numeric'],
             'headerToolbar' => [
                 'left' => 'prev,next today',
                 'center' => 'title',
-                'right' => 'dayGridMonth,listYear',
+                'right' => 'dayGridMonth,listMonth',
             ],
             'titleFormat' => [
                 'month' => 'long',

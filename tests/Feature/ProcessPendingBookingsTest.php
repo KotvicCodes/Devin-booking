@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Console\Commands\ProcessFioBankPayments;
+use App\Mail\AdminAlertMail;
 use App\Mail\BookingCancelledNotPaid;
 use App\Mail\PaymentWarning;
 use App\Models\Booking;
 use App\Settings\GeneralSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
@@ -119,6 +122,44 @@ class ProcessPendingBookingsTest extends TestCase
         $this->artisan('bookings:process-pending');
         $this->assertSame('pending', $booking->fresh()->status);
         $this->assertSame('2027-04-15 23:59:59', $booking->fresh()->payment_due_at->toDateTimeString());
+    }
+
+    public function test_guests_who_already_arrived_are_never_cancelled_or_reminded(): void
+    {
+        $booking = $this->pendingBookingCreatedDaysAgo(15, ['start_date' => '2027-03-13', 'end_date' => '2027-03-20']);
+
+        $this->artisan('bookings:process-pending')->assertSuccessful();
+
+        $this->assertSame('pending', $booking->fresh()->status);
+        Mail::assertNothingQueued();
+    }
+
+    public function test_no_reminder_on_the_day_of_booking(): void
+    {
+        $this->pendingBookingCreatedDaysAgo(0, ['start_date' => '2027-03-17', 'end_date' => '2027-03-19']);
+
+        $this->artisan('bookings:process-pending')->assertSuccessful();
+        Mail::assertNothingQueued();
+
+        $this->travelTo('2027-03-16 08:00:00');
+        $this->artisan('bookings:process-pending')->assertSuccessful();
+        Mail::assertQueued(PaymentWarning::class, 1);
+    }
+
+    public function test_nothing_is_cancelled_while_the_bank_import_is_behind(): void
+    {
+        config(['services.fio_bank.token' => 'x', 'services.fio_bank.import_from' => '2027-01-01', 'mail.crash_emails' => ['admin@example.com']]);
+        $booking = $this->pendingBookingCreatedDaysAgo(15);
+        Cache::forever(ProcessFioBankPayments::LAST_SUCCESS_KEY, now()->subDays(2)->timestamp);
+
+        $this->artisan('bookings:process-pending')->assertSuccessful();
+        $this->artisan('bookings:process-pending')->assertSuccessful();
+        $this->assertSame('pending', $booking->fresh()->status);
+        Mail::assertQueued(AdminAlertMail::class, 1);
+
+        Cache::forever(ProcessFioBankPayments::LAST_SUCCESS_KEY, now()->subMinutes(10)->timestamp);
+        $this->artisan('bookings:process-pending')->assertSuccessful();
+        $this->assertSame('cancelled', $booking->fresh()->status);
     }
 
     private function pendingBookingCreatedDaysAgo(int $days, array $attributes = []): Booking

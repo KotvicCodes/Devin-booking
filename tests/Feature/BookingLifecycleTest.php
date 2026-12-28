@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Mail\DepositFullReceived;
 use App\Mail\DepositUnderpaid;
 use App\Models\Booking;
+use App\Models\ProcessedTransaction;
+use App\Services\BookingPayments;
 use App\Settings\GeneralSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
@@ -126,6 +128,43 @@ class BookingLifecycleTest extends TestCase
         $booking = $this->booking(['paid_amount' => null, 'dog_count' => null, 'child_count' => null]);
 
         $this->assertSame([0, 0, 0], [$booking->fresh()->paid_amount, $booking->fresh()->dog_count, $booking->fresh()->child_count]);
+    }
+
+    public function test_deposit_is_never_due_after_the_arrival(): void
+    {
+        $soon = $this->booking(['start_date' => today()->addDays(3), 'end_date' => today()->addDays(5)]);
+        $ongoing = $this->booking(['start_date' => today()->subDay(), 'end_date' => today()->addDays(5)]);
+
+        $this->assertSame(today()->addDays(3)->toDateString(), $soon->payment_due_at->toDateString());
+        $this->assertSame(today()->toDateString(), $ongoing->payment_due_at->toDateString());
+        $this->assertSame(today()->addDays(14)->toDateString(), $this->booking()->payment_due_at->toDateString());
+    }
+
+    public function test_removing_a_wrong_payment_brings_back_the_deadline_with_time_to_pay(): void
+    {
+        $booking = $this->booking(['start_date' => today()->addDays(90), 'end_date' => today()->addDays(92)]);
+        $booking->update(['paid_amount' => 1280]);
+
+        $this->travel(20)->days();
+        $booking->fresh()->update(['paid_amount' => 0]);
+
+        $this->assertTrue($booking->fresh()->enforce_payment_deadline);
+        $this->assertSame(today()->addDays(14)->toDateString(), $booking->fresh()->payment_due_at->toDateString());
+    }
+
+    public function test_payments_of_a_deleted_booking_wait_for_an_admin_unless_the_stay_is_over(): void
+    {
+        $future = $this->booking();
+        $past = $this->booking(['start_date' => today()->subDays(9), 'end_date' => today()->subDays(7)]);
+        app(BookingPayments::class)->credit($future, 500, 'FUTURE');
+        app(BookingPayments::class)->credit($past, 500, 'PAST');
+
+        $future->delete();
+        $past->delete();
+
+        $this->assertSame(['FUTURE' => 'unmatched', 'PAST' => 'processed'], ProcessedTransaction::orderBy('id')->pluck('status', 'transaction_id')->all());
+        app(BookingPayments::class)->assign(ProcessedTransaction::firstWhere('transaction_id', 'FUTURE'), $other = $this->booking());
+        $this->assertSame(500, $other->fresh()->paid_amount);
     }
 
     private function booking(array $attributes = []): Booking

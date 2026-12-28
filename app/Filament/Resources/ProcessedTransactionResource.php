@@ -164,7 +164,7 @@ class ProcessedTransactionResource extends Resource
                     ->color('gray')
                     ->visible(fn (ProcessedTransaction $record): bool => $record->status === ProcessedTransaction::UNMATCHED)
                     ->requiresConfirmation()
-                    ->modalDescription('Platba nepatří k žádné rezervaci, například dar.')
+                    ->modalDescription('Platba nepatří k žádné rezervaci, například dar, nebo už je vrácená.')
                     ->action(fn (ProcessedTransaction $record) => $record->update(['status' => ProcessedTransaction::SKIPPED])),
             ])
             ->defaultSort('created_at', 'desc')

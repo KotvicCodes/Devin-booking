@@ -60,7 +60,8 @@
                     <ul>
                         <li>pokud lhůta vyprší a stav je stále <strong>Nezaplaceno</strong>, počká systém ještě do poledne dalšího dne na opožděné platby,</li>
                         <li>potom změní stav na <strong>Zrušeno</strong> a pošle zákazníkovi e-mail,</li>
-                        <li>pobyty, které už skončily, se nikdy neruší.</li>
+                        <li>pobyty, které už začaly, se nikdy neruší,</li>
+                        <li>když import z banky po konci lhůty neproběhl v pořádku, rušení počká, protože host mohl zaplatit.</li>
                     </ul>
                 </li>
             </ul>

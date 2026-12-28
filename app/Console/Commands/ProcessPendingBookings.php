@@ -5,7 +5,9 @@ namespace App\Console\Commands;
 use App\Mail\BookingCancelledNotPaid;
 use App\Mail\PaymentWarning;
 use App\Models\Booking;
+use App\Services\SystemStatus;
 use App\Support\AdminAlert;
+use Carbon\CarbonInterface;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -23,20 +25,20 @@ class ProcessPendingBookings extends Command
 
     protected $description = 'Sends deposit reminders and cancels bookings whose payment deadline has passed';
 
-    public function handle(): int
+    public function handle(SystemStatus $system): int
     {
         $failed = 0;
 
         Booking::query()
             ->where('status', Booking::PENDING)
             ->where('enforce_payment_deadline', true)
-            ->where('end_date', '>=', today()) // finished stays are history
+            ->where('start_date', '>', today()) // never cancel a stay under the guests who already arrived
             ->where('total_price', '>', 0)
             ->whereNotNull('customer_email')->where('customer_email', '!=', '')
             ->whereNotNull('payment_due_at')
-            ->eachById(function (Booking $booking) use (&$failed) {
+            ->eachById(function (Booking $booking) use (&$failed, $system) {
                 try {
-                    $this->process($booking);
+                    $this->process($booking, $system);
                 } catch (Throwable $e) {
                     $failed++;
                     Log::channel('bookings')->error('Pending booking could not be processed', ['booking_id' => $booking->id, 'exception' => $e::class]);
@@ -46,11 +48,20 @@ class ProcessPendingBookings extends Command
         return $failed ? self::FAILURE : self::SUCCESS;
     }
 
-    private function process(Booking $booking): void
+    private function process(Booking $booking, SystemStatus $system): void
     {
         $due = $booking->payment_due_at;
 
         if ($due->copy()->addHours(self::GRACE_HOURS)->isPast()) {
+            if ($this->paymentMayBeWaitingInTheBank($system, $due)) {
+                AdminAlert::send('Rušení nezaplacených rezervací čeká na banku', [
+                    'Některým rezervacím vypršela lhůta, ale import plateb od té doby neproběhl v pořádku.',
+                    'Rezervace se zatím neruší, protože host mohl zaplatit. Zkontrolujte import plateb v části Zdraví systému.',
+                ], onceKey: 'cancellation-on-hold', hours: 24);
+
+                return;
+            }
+
             // Checked again in the UPDATE itself: a payment may have arrived since the booking was loaded.
             $cancelled = Booking::whereKey($booking->id)->where('status', Booking::PENDING)
                 ->where('paid_amount', $booking->paid_amount)->update(['status' => Booking::CANCELLED]);
@@ -82,11 +93,18 @@ class ProcessPendingBookings extends Command
         $sendFirst = $daysLeft <= 3 && $warnedAt === null;
         $sendLast = $daysLeft <= 1 && $warnedAt?->lt($lastReminderDay);
 
-        if ($sendFirst || $sendLast) {
+        // A guest who booked today has just received the payment details.
+        if (($sendFirst || $sendLast) && ! $booking->created_at?->isToday()) {
             // Quietly: a reminder is not a change the guest should get another e-mail about.
             $booking->updateQuietly(['last_warning_at' => now()]);
             Mail::to($booking->customer_email)->queue(new PaymentWarning($booking));
             Log::channel('bookings')->info('Deposit reminder queued', ['booking_id' => $booking->id]);
         }
+    }
+
+    /** True when the bank import is in use but has not succeeded since the deadline. */
+    private function paymentMayBeWaitingInTheBank(SystemStatus $system, CarbonInterface $due): bool
+    {
+        return $system->fioIsConfigured() && ($system->fioLastSuccessAt()?->lte($due) ?? true);
     }
 }

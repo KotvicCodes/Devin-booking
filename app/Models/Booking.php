@@ -124,8 +124,18 @@ class Booking extends Model
                 $booking->enforce_payment_deadline = false;
             }
 
-            if ($booking->status === self::DEPOSIT_PAID) {
+            if ($booking->total_price <= 0) {
                 $booking->enforce_payment_deadline = false;
+            }
+        });
+
+        // The money was still received, so it goes back to the payments waiting for an admin.
+        // Finished stays are settled; deleting them is housekeeping.
+        static::deleting(function (Booking $booking) {
+            if (! $booking->hasEnded()) {
+                ProcessedTransaction::where('booking_id', $booking->id)
+                    ->where('status', ProcessedTransaction::PROCESSED)
+                    ->update(['status' => ProcessedTransaction::UNMATCHED, 'notes' => "Rezervace č. {$booking->id} byla smazána."]);
             }
         });
     }
@@ -251,10 +261,12 @@ class Booking extends Model
 
     private function applyDeadline(GeneralSettings $settings): void
     {
-        $reopened = $this->getOriginal('status') === self::CANCELLED && $this->status === self::PENDING;
+        // Brought back from cancellation, or its payment turned out to belong elsewhere
+        $reopened = in_array($this->getOriginal('status'), [self::CANCELLED, self::DEPOSIT_PAID], true) && $this->status === self::PENDING;
 
         if ($this->payment_due_at === null || ($reopened && $this->payment_due_at->isPast())) {
-            $this->payment_due_at = now()->addDays($settings->pending_window);
+            // A deposit due after the arrival would make no sense to the guest.
+            $this->payment_due_at = now()->addDays($settings->pending_window)->min($this->start_date->max(today()));
         }
 
         // Only the day matters; the guest has until its end.

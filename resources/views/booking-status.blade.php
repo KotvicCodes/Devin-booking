@@ -61,8 +61,8 @@
 
     <p class="text-sm text-center">
         @if ($settings->contact_email !== '')
-            Dotazy a změny: <a href="mailto:{{ $settings->contact_email }}" class="text-fg-brand dark:text-blue-400 hover:underline">{{ $settings->contact_email }}</a>{{ $settings->contact_phone !== '' ? ', '.$settings->contact_phone : '' }}<br>
+            Dotazy a změny: <a href="mailto:{{ $settings->contact_email }}" class="text-fg-brand dark:text-blue-400 underline">{{ $settings->contact_email }}</a>{{ $settings->contact_phone !== '' ? ', '.$settings->contact_phone : '' }}<br>
         @endif
-        <a href="{{ route('home') }}" class="text-fg-brand dark:text-blue-400 hover:underline">Zpět na kalendář</a>
+        <a href="{{ route('home') }}" class="text-fg-brand dark:text-blue-400 underline">Zpět na kalendář</a>
     </p>
 </x-public-layout>

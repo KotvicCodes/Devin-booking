@@ -247,7 +247,7 @@
                 <div class="flex items-start mt-4">
                     <input wire:model="consent_privacy" id="consent_privacy" type="checkbox" class="flex-shrink-0 mt-1 w-4 h-4 border border-default-medium dark:border-gray-600 rounded-xs bg-neutral-secondary-medium dark:bg-gray-700 focus:ring-2 focus:ring-brand-soft dark:focus:ring-blue-600 dark:ring-offset-gray-800 cursor-pointer transition-colors">
                     <label for="consent_privacy" class="ms-3 mt-0 text-sm font-medium text-heading dark:text-gray-300 select-none cursor-pointer leading-relaxed">
-                        Souhlasím se @if ($settings->privacy_policy_url !== '')<a href="{{ $settings->privacy_policy_url }}" target="_blank" rel="noopener" class="text-fg-brand dark:text-blue-400 hover:underline">zpracováním osobních údajů</a>@else zpracováním osobních údajů @endif za účelem zpracování rezervace. Výslovně uděluji souhlas s tím, aby moje jméno bylo zveřejněno na webových stránkách v kalendáři dostupnosti.
+                        Souhlasím se @if ($settings->privacy_policy_url !== '')<a href="{{ $settings->privacy_policy_url }}" target="_blank" rel="noopener" class="text-fg-brand dark:text-blue-400 underline">zpracováním osobních údajů</a>@else zpracováním osobních údajů @endif za účelem zpracování rezervace. Výslovně uděluji souhlas s tím, aby moje jméno bylo zveřejněno na webových stránkách v kalendáři dostupnosti.
                     </label>
                 </div>
                 @error('consent_privacy')
@@ -259,7 +259,7 @@
                      <input wire:model="consent_house_rules" id="consent_house_rules"
                      type="checkbox" class="flex-shrink-0 mt-1 w-4 h-4 border border-default-medium dark:border-gray-600 rounded-xs bg-neutral-secondary-medium dark:bg-gray-700 focus:ring-2 focus:ring-brand-soft dark:focus:ring-blue-600 dark:ring-offset-gray-800 cursor-pointer transition-colors">
                     <label for="consent_house_rules" class="ms-3 mt-0 text-sm font-medium text-heading dark:text-gray-300 select-none cursor-pointer leading-relaxed">
-                        Potvrzuji, že si pečlivě přečtu @if ($settings->house_rules_url !== '')<a href="{{ $settings->house_rules_url }}" target="_blank" rel="noopener" class="text-fg-brand dark:text-blue-400 hover:underline">podmínky ubytování</a>@else podmínky ubytování @endif a seznámím s nimi všechny ostatní účastníky pobytu. Zároveň se zavazuji dodržovat tyto podmínky a beru odpovědnost za jejich dodržování.
+                        Potvrzuji, že si pečlivě přečtu @if ($settings->house_rules_url !== '')<a href="{{ $settings->house_rules_url }}" target="_blank" rel="noopener" class="text-fg-brand dark:text-blue-400 underline">podmínky ubytování</a>@else podmínky ubytování @endif a seznámím s nimi všechny ostatní účastníky pobytu. Zároveň se zavazuji dodržovat tyto podmínky a beru odpovědnost za jejich dodržování.
                     </label>
                 </div>
                 @error('consent_house_rules')

@@ -32,6 +32,14 @@
 }
 
 /* Calendar */
+#availability-calendar {
+    min-height: 637px; /* six weeks, so the page does not jump when the script draws them */
+}
+
+.fc .fc-day-other .fc-daygrid-day-top {
+    opacity: 0.65;
+}
+
 .fc {
     font-family: inherit;
     color: #111827;
@@ -129,10 +137,6 @@
 
     .fc-day-today {
         background-color: rgba(55, 65, 81, 0.5) !important;
-    }
-
-    .fc-day-other .fc-daygrid-day-top {
-        opacity: 0.3;
     }
 }
 

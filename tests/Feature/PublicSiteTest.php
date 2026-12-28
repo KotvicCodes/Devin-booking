@@ -4,8 +4,8 @@ namespace Tests\Feature;
 
 use App\Models\Booking;
 use App\Settings\GeneralSettings;
-use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;

@@ -6,6 +6,7 @@ use App\Models\Booking;
 use App\Models\ProcessedTransaction;
 use App\Support\AdminAlert;
 use Carbon\CarbonInterface;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -17,7 +18,7 @@ use InvalidArgumentException;
  */
 final class BookingPayments
 {
-    /** @throws \Illuminate\Database\UniqueConstraintViolationException when the payment was already recorded */
+    /** @throws UniqueConstraintViolationException when the payment was already recorded */
     public function credit(Booking $booking, int $amount, string $transactionId, ?CarbonInterface $paidOn = null, ?string $note = null): Booking
     {
         return $this->add($booking, $amount, new ProcessedTransaction([

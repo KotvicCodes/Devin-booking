@@ -14,6 +14,7 @@ use App\Settings\GeneralSettings;
 use App\Support\CrashReporter;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
@@ -106,7 +107,7 @@ class EmailsTest extends TestCase
         $booking = $this->booking();
         $job = $this->mock(Job::class, fn ($mock) => $mock->shouldReceive('payload')->andReturn([
             'displayName' => BookingUpdated::class,
-            'data' => ['command' => serialize(new \Illuminate\Mail\SendQueuedMailable(new BookingUpdated($booking)))],
+            'data' => ['command' => serialize(new SendQueuedMailable(new BookingUpdated($booking)))],
         ]));
         $event = new JobFailed('database', $job, new RuntimeException('550 guest@example.com rejected'));
 

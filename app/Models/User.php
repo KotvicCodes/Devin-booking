@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthentication;
 use Filament\Auth\MultiFactor\App\Concerns\InteractsWithAppAuthenticationRecovery;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
@@ -31,7 +32,7 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             || $this->can_manage_financials;
     }
 
-    /** @use HasFactory<\Database\Factories\UserFactory> */
+    /** @use HasFactory<UserFactory> */
     use HasFactory, InteractsWithAppAuthentication, InteractsWithAppAuthenticationRecovery, Notifiable;
 
     protected $attributes = [
@@ -41,7 +42,6 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         'can_edit_bookings' => false,
         'can_manage_financials' => false,
     ];
-
 
     /**
      * The attributes that are mass assignable.

@@ -13,6 +13,7 @@ use App\Services\BookingPayments;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -138,7 +139,7 @@ class FioPaymentImportTest extends TestCase
         ];
 
         foreach ($responses as $response) {
-            Http::swap(new \Illuminate\Http\Client\Factory);
+            Http::swap(new Factory);
             Http::fake($response);
             $this->artisan('bookings:process-fio-payments')->doesntExpectOutputToContain(self::TOKEN)->assertFailed();
         }
@@ -210,7 +211,7 @@ class FioPaymentImportTest extends TestCase
 
     private function bankReturns(array $movements): void
     {
-        Http::swap(new \Illuminate\Http\Client\Factory);
+        Http::swap(new Factory);
         Http::preventStrayRequests();
         Http::fake(['fioapi.fio.cz/*' => Http::response(['accountStatement' => [
             'info' => ['currency' => 'CZK'],

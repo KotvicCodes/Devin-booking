@@ -29,26 +29,36 @@ class BookingForm extends Component
     }
 
     public ?string $start_date = null;
+
     public ?string $end_date = null;
 
     public int $graduate_count = 0;
+
     public int $student_count = 0;
+
     public int $child_count = 0;
+
     public int $external_count = 0;
+
     public int $dog_count = 0;
 
     public string $customer_name = '';
+
     public string $customer_email = '';
+
     public ?string $customer_phone = null;
+
     public ?string $customer_notes = null;
 
     public bool $consent_acknowledgement = false;
+
     public bool $consent_privacy = false;
+
     public bool $consent_house_rules = false;
 
     /**
      * Defines strict rules for incoming request data.
-     * The validate() method automatically evaluates these and halts execution 
+     * The validate() method automatically evaluates these and halts execution
      * on failure, preventing invalid state or malicious payloads.
      */
     protected function rules(): array
@@ -120,29 +130,31 @@ class BookingForm extends Component
         $this->validate();
 
         // Primary rate limit by IP (prevents broad spam).
-        $ipKey = 'booking:submit:ip:' . $ip;
+        $ipKey = 'booking:submit:ip:'.$ip;
         if (RateLimiter::tooManyAttempts($ipKey, 30)) {
             $seconds = RateLimiter::availableIn($ipKey);
             $wait = $this->formatRetryAfter((int) $seconds);
             $this->addError('throttle', "Příliš mnoho pokusů o rezervaci. Zkuste to prosím znovu za {$wait}.");
+
             return;
         }
 
         // Secondary limiter by IP+email (prevents repeated targeting of same inbox).
         $emailKey = null;
-        if (!empty($email)) {
-            $emailKey = 'booking:submit:ip-email:' . $ip . ':' . sha1($email);
+        if (! empty($email)) {
+            $emailKey = 'booking:submit:ip-email:'.$ip.':'.sha1($email);
             if (RateLimiter::tooManyAttempts($emailKey, 10)) {
                 $seconds = RateLimiter::availableIn($emailKey);
                 $wait = $this->formatRetryAfter((int) $seconds);
                 $this->addError('throttle', "Příliš mnoho pokusů pro tento e-mail. Zkuste to prosím znovu za {$wait}.");
+
                 return;
             }
         }
 
         // Count only validated submissions (not tied to specific form fields).
         RateLimiter::hit($ipKey, 10 * 60);
-        if (!empty($emailKey)) {
+        if (! empty($emailKey)) {
             RateLimiter::hit($emailKey, 30 * 60);
         }
 
@@ -154,6 +166,7 @@ class BookingForm extends Component
         // Prevent zero-guest bookings that pass the min:0 individual field validation
         if ($totalRequestedGuests === 0) {
             $this->addError('graduate_count', 'Musíte uvést alespoň jednoho hosta.');
+
             return;
         }
 
@@ -162,6 +175,7 @@ class BookingForm extends Component
 
         if ((int) ($lock->acquired ?? 0) !== 1) {
             $this->addError('start_date', 'Systém je právě vytížen. Zkuste prosím rezervaci odeslat znovu.');
+
             return;
         }
 

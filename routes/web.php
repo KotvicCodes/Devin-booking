@@ -1,11 +1,10 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Cache;
 use App\Http\Controllers\Api\AvailabilityController;
 use App\Http\Controllers\BookingStatusController;
-
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     return view('booking');
@@ -32,21 +31,21 @@ Route::get('/health', function () {
     try {
         DB::connection()->getPdo();
         $checks['db'] = true;
-    } catch (\Throwable $e) {
+    } catch (Throwable $e) {
         // leave as false
     }
 
     try {
         Cache::put('health_check', 'ok', 10);
         $checks['cache'] = Cache::get('health_check') === 'ok';
-    } catch (\Throwable $e) {
+    } catch (Throwable $e) {
         // leave as false
     }
 
     $checks['storage'] = is_writable(storage_path());
-    $checks['app_key'] = !empty(config('app.key'));
+    $checks['app_key'] = ! empty(config('app.key'));
 
-    $overallOk = !in_array(false, $checks, true);
+    $overallOk = ! in_array(false, $checks, true);
 
     return response()->json([
         'status' => $overallOk ? 'ok' : 'error',

@@ -1,0 +1,134 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Mail\BookingCancelled;
+use App\Mail\BookingCreatedConfirmation;
+use App\Mail\BookingUpdated;
+use App\Mail\DepositUnderpaid;
+use App\Mail\PaymentWarning;
+use App\Mail\SystemCrashNotice;
+use App\Models\Booking;
+use App\Services\PaymentInstructions;
+use App\Settings\GeneralSettings;
+use App\Support\CrashReporter;
+use Illuminate\Contracts\Queue\Job;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Mail;
+use RuntimeException;
+use Tests\TestCase;
+
+class EmailsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        app(GeneralSettings::class)->fill([
+            'bank_account_number' => '19-2000145399', 'bank_code' => '0800', 'contact_email' => 'chata@example.com',
+        ])->save();
+    }
+
+    public function test_every_system_email_can_be_sent(): void
+    {
+        $this->artisan('app:send-test-emails inspector@example.com')->assertSuccessful();
+
+        $messages = Mail::mailer()->getSymfonyTransport()->messages();
+        $this->assertCount(9, $messages);
+        $this->assertDatabaseCount('bookings', 0);
+    }
+
+    public function test_every_payment_request_has_the_account_amount_deadline_and_qr_code(): void
+    {
+        $this->travelTo('2027-02-01 10:00:00');
+        $booking = $this->booking(['paid_amount' => 280]);
+
+        foreach ([BookingCreatedConfirmation::class, PaymentWarning::class, DepositUnderpaid::class, BookingUpdated::class] as $mail) {
+            $html = (new $mail($booking))->render();
+            foreach (['19-2000145399/0800', "1\u{00A0}000\u{00A0}Kč", $booking->variable_symbol, '15. 2. 2027', '<img', 'chata@example.com'] as $expected) {
+                $this->assertStringContainsString($expected, $html, $mail);
+            }
+        }
+
+        $this->assertTrue((new PaymentWarning($booking))->hasReplyTo('chata@example.com'));
+    }
+
+    public function test_qr_code_has_the_right_iban_and_nothing_typed_by_the_guest(): void
+    {
+        $booking = $this->booking(['customer_name' => 'Eva*AM:1.00*ACC:CZ0000000000000000000000']);
+
+        $this->assertSame(
+            "SPD*1.0*ACC:CZ6508000000192000145399*AM:1280.00*CC:CZK*MSG:Zaloha chata Devin*X-VS:{$booking->variable_symbol}",
+            PaymentInstructions::for($booking)->qrText(),
+        );
+    }
+
+    public function test_without_a_bank_account_no_made_up_payment_details_are_sent(): void
+    {
+        app(GeneralSettings::class)->fill(['bank_account_number' => '', 'bank_code' => ''])->save();
+
+        $html = (new BookingCreatedConfirmation($this->booking()))->render();
+
+        $this->assertStringNotContainsString('Číslo účtu', $html);
+        $this->assertStringNotContainsString('<img', $html);
+        $this->assertStringContainsString('Platební údaje Vám pošleme', $html);
+    }
+
+    public function test_admin_changes_send_one_fitting_email_and_none_when_switched_off(): void
+    {
+        Mail::fake();
+        $booking = $this->booking();
+
+        $booking->update(['admin_notes' => 'internal']);
+        Mail::assertQueuedCount(1); // only the confirmation
+
+        $booking->update(['graduate_count' => 5]);
+        Mail::assertQueued(BookingUpdated::class, 1);
+
+        $booking->update(['status' => 'cancelled', 'graduate_count' => 6]);
+        Mail::assertQueued(BookingCancelled::class, 1);
+        Mail::assertQueuedCount(3);
+
+        $silent = $this->booking(['send_confirmation_email' => false]);
+        $silent->update(['graduate_count' => 5]);
+        $silent->update(['status' => 'cancelled']);
+        Mail::assertQueuedCount(3);
+    }
+
+    public function test_failed_email_job_is_reported_without_guest_data(): void
+    {
+        Cache::store('file')->flush();
+        Mail::fake();
+        config(['mail.crash_emails' => ['admin@example.com']]);
+        $booking = $this->booking();
+        $job = $this->mock(Job::class, fn ($mock) => $mock->shouldReceive('payload')->andReturn([
+            'displayName' => BookingUpdated::class,
+            'data' => ['command' => serialize(new \Illuminate\Mail\SendQueuedMailable(new BookingUpdated($booking)))],
+        ]));
+        $event = new JobFailed('database', $job, new RuntimeException('550 guest@example.com rejected'));
+
+        CrashReporter::jobFailed($event);
+        CrashReporter::jobFailed($event); // the same crash is reported once
+
+        Mail::assertSent(SystemCrashNotice::class, 1);
+        Mail::assertSent(SystemCrashNotice::class, function (SystemCrashNotice $mail) use ($booking) {
+            $html = $mail->render();
+
+            return str_contains($html, "rezervace č. {$booking->id}") && ! str_contains($html, 'guest@example.com') && ! str_contains($html, 'Test Guest');
+        });
+    }
+
+    private function booking(array $attributes = []): Booking
+    {
+        return Booking::create($attributes + [
+            'start_date' => today()->addDays(30),
+            'end_date' => today()->addDays(32),
+            'customer_name' => 'Test Guest',
+            'customer_email' => 'guest@example.com',
+            'graduate_count' => 2,
+        ]);
+    }
+}

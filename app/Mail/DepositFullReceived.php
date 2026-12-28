@@ -2,40 +2,15 @@
 
 namespace App\Mail;
 
-use App\Models\Booking;
-use Illuminate\Bus\Queueable;
-use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Content;
-use Illuminate\Mail\Mailables\Envelope;
-use Illuminate\Queue\SerializesModels;
-
-class DepositFullReceived extends Mailable
+class DepositFullReceived extends BookingMail
 {
-    use Queueable, SerializesModels;
-
-    public Booking $booking;
-
-    public function __construct(Booking $booking)
+    protected function title(): string
     {
-        $this->booking = $booking;
+        return 'Záloha přijata - potvrzení rezervace chaty Děvín';
     }
 
-    public function envelope(): Envelope
+    protected function template(): string
     {
-        return new Envelope(
-            subject: 'Záloha přijata - Potvrzení rezervace chaty Děvín',
-        );
-    }
-
-    public function content(): Content
-    {
-        return new Content(
-            view: 'emails.deposit-full-received',
-        );
-    }
-
-    public function attachments(): array
-    {
-        return [];
+        return 'emails.deposit-full-received';
     }
 }

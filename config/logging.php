@@ -53,9 +53,10 @@ return [
     'channels' => [
 
         'bookings' => [
-            'driver' => 'single',
+            'driver' => 'daily',
             'path' => storage_path('logs/bookings.log'),
             'level' => env('LOG_LEVEL', 'info'),
+            'days' => 90,
             'replace_placeholders' => true,
         ],
 

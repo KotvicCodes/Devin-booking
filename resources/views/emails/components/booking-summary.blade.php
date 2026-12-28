@@ -1,89 +1,56 @@
 @php
-    $settings = app(\App\Settings\GeneralSettings::class);
-    $remaining_deposit = max(0, $booking->deposit_amount - $booking->paid_amount);
+    use App\Models\Booking;
+    use App\Support\Czech;
+
+    $payment = \App\Services\PaymentInstructions::for($booking);
+    [$statusText, $statusColor] = match ($booking->status) {
+        Booking::PENDING => ['Čeká na zaplacení zálohy', '#b45309'],
+        Booking::DEPOSIT_PAID => ['Potvrzeno', '#047857'],
+        default => ['Zrušeno', '#b91c1c'],
+    };
+    $rows = array_filter([
+        'Termín' => Czech::stay($booking),
+        'Hosté' => Czech::guests($booking).($booking->reserve_whole ? ' (celá chata)' : ''),
+        'Cena za pobyt' => Czech::money($booking->total_price),
+        'Záloha' => $booking->deposit_amount > 0 ? Czech::money($booking->deposit_amount) : null,
+        'Zaplaceno' => $booking->paid_amount > 0 ? Czech::money($booking->paid_amount) : null,
+        'Variabilní symbol' => $booking->variable_symbol,
+    ]);
 @endphp
 
-<div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 20px 0; font-family: Arial, sans-serif; color: #333;">
-    <h3 style="margin-top: 0; border-bottom: 1px solid #ddd; padding-bottom: 5px;">Přehled rezervace</h3>
-    
-    <table style="width: 100%; border-collapse: collapse; text-align: left;">
+<table role="presentation" style="width: 100%; margin: 20px 0; border-collapse: collapse; background-color: #f9fafb; border-radius: 8px;">
+    <tr>
+        <td style="padding: 12px 8px 6px 16px; color: #4b5563; vertical-align: top;">Stav</td>
+        <td style="padding: 12px 16px 6px 8px; font-weight: bold; color: {{ $statusColor }};">{{ $statusText }}</td>
+    </tr>
+    @foreach ($rows as $label => $value)
         <tr>
-            <th style="padding: 5px 0;">Stav:</th>
-            <td style="padding: 5px 0;">
-                @if($booking->status === 'pending')
-                    <span style="color: #d97706; font-weight: bold;">Čeká na zaplacení zálohy</span>
-                @elseif($booking->status === 'deposit_paid')
-                    <span style="color: #059669; font-weight: bold;">Záloha zaplacena (Potvrzeno)</span>
-                @elseif($booking->status === 'cancelled')
-                    <span style="color: #dc2626; font-weight: bold;">Zrušeno</span>
-                @else
-                    {{ $booking->status }}
-                @endif
-            </td>
+            <td style="padding: 6px 8px {{ $loop->last ? 12 : 6 }}px 16px; color: #4b5563; vertical-align: top; white-space: nowrap;">{{ $label }}</td>
+            <td style="padding: 6px 16px {{ $loop->last ? 12 : 6 }}px 8px;">{{ $value }}</td>
         </tr>
-        <tr>
-            <th style="padding: 5px 0;">Termín:</th>
-            <td style="padding: 5px 0;">{{ \Carbon\Carbon::parse($booking->start_date)->format('d.m.Y') }} – {{ \Carbon\Carbon::parse($booking->end_date)->format('d.m.Y') }}</td>
-        </tr>
-        <tr>
-            <th style="padding: 5px 0;">Hosté:</th>
-            <td style="padding: 5px 0;">
-                @php
-                    $guests = [];
-                    if ($booking->graduate_count > 0) $guests[] = $booking->graduate_count . ' absolvent/ů';
-                    if ($booking->student_count > 0) $guests[] = $booking->student_count . ' student/ů';
-                    if ($booking->child_count > 0) $guests[] = $booking->child_count . ' dětí';
-                    if ($booking->external_count > 0) $guests[] = $booking->external_count . ' externistů';
-                @endphp
-                {{ implode(', ', $guests) ?: 'Nezadáno' }}
-                @if($booking->dog_count > 0)
-                    (+ {{ $booking->dog_count }} pes/psi)
-                @endif
-            </td>
-        </tr>
-        <tr>
-            <th style="padding: 5px 0;">Celková cena za pobyt:</th>
-            <td style="padding: 5px 0;">{{ number_format($booking->total_price, 0, ',', ' ') }} Kč</td>
-        </tr>
-        <tr>
-            <th style="padding: 5px 0;">Zaplaceno:</th>
-            <td style="padding: 5px 0;">{{ number_format($booking->paid_amount, 0, ',', ' ') }} Kč</td>
-        </tr>
-        <tr>
-            <th style="padding: 5px 0; border-top: 1px solid #eee;">Požadovaná záloha celkem:</th>
-            <td style="padding: 5px 0; border-top: 1px solid #eee;">{{ number_format($booking->deposit_amount, 0, ',', ' ') }} Kč</td>
-        </tr>
-        @if($remaining_deposit > 0)
-        <tr>
-            <th style="padding: 5px 0; color: #d97706;">Zbývá doplatit na záloze:</th>
-            <td style="padding: 5px 0; color: #d97706; font-weight: bold;">{{ number_format($remaining_deposit, 0, ',', ' ') }} Kč</td>
-        </tr>
-        @endif
-    </table>
-</div>
+    @endforeach
+</table>
 
-@if($booking->status === 'pending' && $remaining_deposit > 0 && !isset($hidePaymentInfo))
-<div style="border: 2px solid #e5e7eb; padding: 15px; border-radius: 8px; margin: 20px 0; font-family: Arial, sans-serif;">
-    <h3 style="margin-top: 0; color: #111827;">Platební údaje pro úhradu zálohy</h3>
-    <table style="width: 100%; border-collapse: collapse;">
-        <tr>
-            <td style="padding: 10px 0; vertical-align: top; width: 60%;">
-                <ul style="margin: 0; padding-left: 20px; line-height: 1.6;">
-                    <li>Částka k úhradě: <strong>{{ number_format($remaining_deposit, 0, ',', ' ') }} Kč</strong></li>
-                    <li>Číslo účtu: <strong>{{ $settings->bank_account_number }} / {{ $settings->bank_code }}</strong></li>
-                    <li>Variabilní symbol: <strong>{{ $booking->variable_symbol }}</strong></li>
-                </ul>
-            </td>
-            @if(isset($qrImageBinary) && !empty($qrImageBinary))
-            <td style="padding: 10px 0; text-align: right; vertical-align: top; width: 40%;">
-                <img src="{{ $message->embedData($qrImageBinary, 'qr-platba.png') }}" alt="QR Platba"
-                    style="max-width: 130px; height: auto; border: 1px solid #d1d5db; border-radius: 4px; padding: 5px; background-color: #ffffff;">
-                <div style="font-size: 11px; color: #6b7280; margin-top: 5px; text-align: center; width: 130px; float: right;">
-                    Naskenujte v aplikaci
-                </div>
-            </td>
-            @endif
-        </tr>
-    </table>
-</div>
+@if ($payment)
+    <div style="margin: 20px 0; padding: 16px; border: 2px solid #1a56db; border-radius: 8px;">
+        <p style="margin: 0 0 8px; font-size: 17px; font-weight: bold; color: #111827;">Zaplaťte zálohu do {{ $booking->payment_due_at->format('j. n. Y') }}</p>
+        <p style="margin: 0;">
+            Částka: <strong>{{ Czech::money($payment->amount) }}</strong><br>
+            Číslo účtu: <strong>{{ $payment->account }}</strong><br>
+            Variabilní symbol: <strong>{{ $payment->variableSymbol }}</strong>
+        </p>
+        <p style="margin: 12px 0 0;">
+            <img src="{{ $message->embedData($payment->qrPng(), 'qr-platba.png') }}" alt="QR kód pro platbu zálohy" width="180" height="180" style="display: block; background-color: #ffffff;">
+            <span style="font-size: 13px; color: #4b5563;">Naskenujte v mobilní aplikaci své banky.</span>
+        </p>
+        <p style="margin: 12px 0 0; font-size: 13px; color: #4b5563;">
+            Rezervace je závazně potvrzená až po připsání platby na účet. Běžný převod může trvat i několik hodin, přes víkend déle.
+        </p>
+    </div>
+@elseif ($booking->remainingDeposit() > 0)
+    <p>Zbývá zaplatit zálohu <strong>{{ Czech::money($booking->remainingDeposit()) }}</strong>. Platební údaje Vám pošleme v samostatné zprávě.</p>
+@endif
+
+@if ($booking->status !== Booking::CANCELLED && ! $booking->hasEnded())
+    <p><a href="{{ $booking->statusUrl() }}" style="color: #1a56db;">Zobrazit aktuální stav rezervace</a></p>
 @endif

@@ -2,66 +2,60 @@
 
 namespace App\Observers;
 
-use App\Models\Booking;
+use App\Mail\BookingCancelled;
 use App\Mail\BookingCreatedConfirmation;
-use Illuminate\Support\Facades\Mail;
+use App\Mail\BookingMail;
+use App\Mail\BookingUpdated;
+use App\Mail\DepositFullReceived;
+use App\Mail\DepositUnderpaid;
+use App\Models\Booking;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
+/** Tells the guest about their booking. At most one e-mail is sent per change. */
 class BookingObserver
 {
     public bool $afterCommit = true;
 
+    /** Changes a guest should hear about even when the status stays the same. */
+    private const ANNOUNCED = [
+        'status', 'start_date', 'end_date', 'total_price', 'deposit_amount', 'payment_due_at', 'reserve_whole',
+        'graduate_count', 'student_count', 'child_count', 'external_count', 'dog_count',
+    ];
+
     public function created(Booking $booking): void
     {
-        // Created booking notification
-        if ($booking->send_confirmation_email && !empty($booking->customer_email)) {
-            Mail::to($booking->customer_email)->queue(new BookingCreatedConfirmation($booking));
+        // An admin may record a stay that is already cancelled; there is nothing to confirm.
+        if ($booking->status !== Booking::CANCELLED) {
+            $this->send($booking, new BookingCreatedConfirmation($booking));
         }
     }
 
     public function updated(Booking $booking): void
     {
-        // If not notify about changes or empty email skip
-        if (!$booking->send_confirmation_email || empty($booking->customer_email)) {
+        $paymentArrived = $booking->wasChanged('paid_amount')
+            && $booking->paid_amount > (int) ($booking->getPrevious()['paid_amount'] ?? 0);
+
+        $mail = match (true) {
+            $booking->status === Booking::CANCELLED => $booking->wasChanged('status') ? new BookingCancelled($booking) : null,
+            $booking->wasChanged('status') && $booking->status === Booking::DEPOSIT_PAID => new DepositFullReceived($booking),
+            $paymentArrived && $booking->remainingDeposit() > 0 => new DepositUnderpaid($booking),
+            $booking->wasChanged(self::ANNOUNCED) => new BookingUpdated($booking),
+            default => null,
+        };
+
+        if ($mail) {
+            $this->send($booking, $mail);
+        }
+    }
+
+    private function send(Booking $booking, BookingMail $mail): void
+    {
+        if (! $booking->send_confirmation_email || blank($booking->customer_email) || $booking->hasEnded()) {
             return;
         }
 
-        // Do not send any update emails for bookings that have already finished
-        if ($booking->end_date && $booking->end_date->endOfDay()->isPast()) {
-            return;
-        }
-
-        // If successfully paid full amount
-        if ($booking->wasChanged('status') && $booking->status === 'deposit_paid') {
-            Log::channel('bookings')->info("Deposit success email queued for Booking ID: {$booking->id}");
-            Mail::to($booking->customer_email)->queue(new \App\Mail\DepositFullReceived($booking));
-            return;
-        }
-
-        // If paid but not enough (only if still owed after the change)
-        if ($booking->wasChanged('paid_amount') && $booking->status === 'pending' && $booking->paid_amount < $booking->deposit_amount) {
-            Log::channel('bookings')->info("Underpaid warning email queued for Booking ID: {$booking->id}");
-            Mail::to($booking->customer_email)->queue(new \App\Mail\DepositUnderpaid($booking));
-            return;
-        }
-
-        // If changes made to booking
-        if (
-            $booking->wasChanged([
-                'start_date',
-                'end_date',
-                'total_price',
-                'deposit_amount',
-                'graduate_count',
-                'student_count',
-                'child_count',
-                'external_count',
-                'dog_count',
-                'reserve_whole'
-            ])
-        ) {
-            Log::channel('bookings')->info("General update email queued for Booking ID: {$booking->id}");
-            Mail::to($booking->customer_email)->queue(new \App\Mail\BookingUpdated($booking));
-        }
+        Mail::to($booking->customer_email)->queue($mail);
+        Log::channel('bookings')->info('Guest e-mail queued', ['booking_id' => $booking->id, 'mail' => class_basename($mail)]);
     }
 }

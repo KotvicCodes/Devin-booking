@@ -1,22 +1,13 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Připomenutí platby za rezervaci</title>
-</head>
-<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-    <h2>Připomenutí platby za rezervaci</h2>
-    <p>Vážená/ý {{ $booking->customer_name }},</p>
+@extends('emails.layout')
 
-    <p>dovolujeme si Vám připomenout, že Vaše rezervace chaty čeká na zaplacení zálohy.</p>
+@section('heading', 'Připomínáme zálohu za rezervaci')
 
-    <p>Na zaplacení zbývající zálohy Vám zbývá přesně <strong>{{ $daysRemaining }}
-            dní</strong>.</p>
+@section('content')
+    <p>Dobrý den, {{ $booking->customer_name }},</p>
+
+    <p>Vaše rezervace chaty Děvín stále čeká na zaplacení zálohy. Prosíme o platbu do <strong>{{ $booking->payment_due_at->format('j. n. Y') }}</strong>.</p>
 
     @include('emails.components.booking-summary')
 
-    <p>Pokud platbu neobdržíme do konce této lhůty, systém Vaši rezervaci automaticky zruší a uvolní termín dalším
-        zájemcům.</p>
-
-    <p>Děkujeme,<br>Tým správy chaty</p>
-</body>
-</html>
+    <p>Bez zaplacené zálohy se rezervace po tomto datu automaticky zruší a termín se uvolní dalším zájemcům. Pokud jste platbu už odeslali, tuto zprávu prosím ignorujte.</p>
+@endsection

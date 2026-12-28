@@ -2,92 +2,69 @@
 
 namespace App\Console\Commands;
 
-use Exception;
-use App\Models\Booking;
-use App\Mail\BookingUpdated;
-use App\Mail\PaymentWarning;
-use App\Mail\SystemCrashNotice;
-use App\Mail\DepositUnderpaid;
-use App\Mail\DepositFullReceived;
+use App\Mail\AdminAlertMail;
+use App\Mail\BookingCancelled;
 use App\Mail\BookingCancelledNotPaid;
 use App\Mail\BookingCreatedConfirmation;
+use App\Mail\BookingUpdated;
+use App\Mail\DepositFullReceived;
+use App\Mail\DepositUnderpaid;
+use App\Mail\PaymentWarning;
+use App\Mail\SystemCrashNotice;
+use App\Models\Booking;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Mail;
 
 class SendTestEmails extends Command
 {
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
-    protected $signature = 'app:send-test-emails {email : The email address to send the test emails to}';
+    protected $signature = 'app:send-test-emails {email : The address that receives the test e-mails}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Sends one of every system email to the specified address for visual inspection and SMTP verification.';
+    protected $description = 'Sends one of every system e-mail for visual inspection and SMTP verification';
 
-    /**
-     * Execute the console command.
-     */
-    public function handle()
+    public function handle(): int
     {
-        $email = $this->argument('email');
-        $this->info("Preparing to send test emails to: {$email}");
+        $pending = $this->sample();
+        $partlyPaid = $this->sample(['paid_amount' => 500]);
+        $paid = $this->sample(['paid_amount' => 1280, 'status' => Booking::DEPOSIT_PAID]);
+        $cancelled = $this->sample(['status' => Booking::CANCELLED]);
 
-        // Force synchronous queue execution for ONLY this command to prevent background worker crashes
-        config(['queue.default' => 'sync']);
-
-        // 1. Create a dummy test booking without triggering Observers 
-        // (This prevents the Observer from queueing duplicate emails to the background worker)
-        $booking = Booking::withoutEvents(function () use ($email) {
-            return Booking::create([
-                'customer_email' => $email,
-                'customer_name' => 'Email Test User',
-                'status' => 'pending',
-                'start_date' => now()->addYears(2)->addDays(10),
-                'end_date' => now()->addYears(2)->addDays(15),
-                'total_price' => 15000,
-                'deposit_amount' => 50,
-                'paid_amount' => 50,
-                'graduate_count' => 0,
-                'send_confirmation_email' => false,
-                'variable_symbol' => 'TEST' . rand(1000, 9999),
-            ]);
-        });
-
-        $this->info("Created temporary dummy booking #{$booking->id}.");
-
-        // 2. Prepare all the system mailables
-        $mailables = [
-            new BookingCreatedConfirmation($booking),
-            new BookingUpdated($booking),
-            new PaymentWarning($booking, 8),
-            new BookingCancelledNotPaid($booking),
-            new DepositFullReceived($booking),
-            new DepositUnderpaid($booking),
-            new SystemCrashNotice(
-                new Exception('MOCK EXCEPTION: Toto je testovací chyba pro vizuální kontrolu emailu.'),
-                'Artisan Command',
-                'Testing system mail templates',
-                'Check if this email looks correct in your inbox.'
-            )
+        $mails = [
+            new BookingCreatedConfirmation($pending),
+            new BookingUpdated($pending),
+            new PaymentWarning($pending),
+            new DepositUnderpaid($partlyPaid),
+            new DepositFullReceived($paid),
+            new BookingCancelled($cancelled),
+            new BookingCancelledNotPaid($cancelled),
+            new AdminAlertMail('Zkušební upozornění', ['Takhle vypadá upozornění pro správce.']),
+            new SystemCrashNotice('RuntimeException', 'app/Example.php:1', 'Zkušební chyba'),
         ];
 
-        // 3. Send them synchronously
-        foreach ($mailables as $mailable) {
-            $className = class_basename($mailable);
-            $this->line("Sending {$className}...");
-            Mail::to($email)->send($mailable);
+        foreach ($mails as $mail) {
+            $this->line('Odesílám '.class_basename($mail).'…');
+            Mail::to($this->argument('email'))->send($mail);
         }
 
-        // 4. Clean up the dummy booking so we don't litter the database
-        $this->info("Emails dispatched. Cleaning up temporary booking...");
-        $booking->forceDelete();
+        $this->info('Všechny zkušební e-maily byly odeslány.');
 
-        $this->info('All test emails sent successfully!');
+        return self::SUCCESS;
+    }
+
+    /** A made-up booking that is never saved, so nothing can be left behind in the database. */
+    private function sample(array $attributes = []): Booking
+    {
+        return (new Booking)->forceFill($attributes + [
+            'id' => 0,
+            'customer_name' => 'Jana Zkušební',
+            'customer_email' => $this->argument('email'),
+            'start_date' => today()->addDays(30),
+            'end_date' => today()->addDays(32),
+            'graduate_count' => 2,
+            'dog_count' => 1,
+            'total_price' => 6400,
+            'deposit_amount' => 1280,
+            'variable_symbol' => '26129999',
+            'payment_due_at' => now()->addDays(14)->endOfDay(),
+        ]);
     }
 }

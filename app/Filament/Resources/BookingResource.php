@@ -99,6 +99,7 @@ class BookingResource extends Resource
                             ->displayFormat('d.m.Y')
                             ->after('start_date')
                             ->minDate(fn (Get $get) => filled($get('start_date')) ? Carbon::parse($get('start_date'))->addDay() : null)
+                            ->maxDate(fn (Get $get) => filled($get('start_date')) ? Carbon::parse($get('start_date'))->addYear() : null)
                             ->live(onBlur: true)
                             ->afterStateUpdated(function ($state, Set $set) {
                                 if (! empty($state) && Carbon::parse($state)->endOfDay()->isPast()) {
@@ -173,9 +174,9 @@ class BookingResource extends Resource
                             ->nullable()
                             ->helperText('Prázdné pole = výpočet podle ceníku. Zadaná částka má přednost.')
                             ->live(onBlur: true)
-                            ->afterStateUpdated(function (Set $set, $state) {
-                                if ($state === '0' || $state === 0) {
-                                    $set('status', 'deposit_paid');
+                            ->afterStateUpdated(function (Get $get, Set $set, $state) {
+                                if (($state === '0' || $state === 0) && $get('status') !== Booking::CANCELLED) {
+                                    $set('status', Booking::DEPOSIT_PAID);
 
                                     Notification::make()
                                         ->title('Bezplatná rezervace')
@@ -226,10 +227,12 @@ class BookingResource extends Resource
                         // Textareas span the full width of the section to allow for longer paragraphs
                         Textarea::make('admin_notes')
                             ->label('Interní poznámky administrátora')
+                            ->maxLength(10_000)
                             ->columnSpanFull(),
 
                         Textarea::make('customer_notes')
                             ->label('Poznámky hosta')
+                            ->maxLength(10_000)
                             ->columnSpanFull(),
                     ]),
 
@@ -271,7 +274,7 @@ class BookingResource extends Resource
                             ->label('Záloha splatná do')
                             ->native(false)
                             ->displayFormat('d.m.Y')
-                            ->helperText('Prázdné pole = podle Obecného nastavení. Nezaplacená rezervace se zruší následující den v poledne. Změnou datumu hostovi lhůtu prodloužíte.'),
+                            ->helperText('Prázdné pole = podle Obecného nastavení. Nezaplacená rezervace se zruší následující den v poledne, pokud pobyt ještě nezačal. Změnou datumu hostovi lhůtu prodloužíte.'),
                     ])->columns(1),
                 Section::make('Historie')
                     ->columnSpanFull()

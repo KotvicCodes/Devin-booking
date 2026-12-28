@@ -6,6 +6,7 @@ use App\Filament\Pages\GeneralSettings as SettingsPage;
 use App\Filament\Resources\BookingResource\Pages\CreateBooking;
 use App\Filament\Resources\BookingResource\Pages\EditBooking;
 use App\Filament\Resources\UserResource\Pages\CreateUser;
+use App\Filament\Resources\UserResource\Pages\EditUser;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
 use App\Models\Booking;
 use App\Models\User;
@@ -144,6 +145,42 @@ class AdminWorkflowTest extends TestCase
             ->assertHasFormErrors(['deposit_percentage', 'bed_capacity', 'pending_window', 'wood_price', 'bank_account_number', 'bank_code']);
 
         $this->assertSame(30, app(GeneralSettings::class)->bed_capacity);
+    }
+
+    public function test_values_the_database_cannot_hold_are_form_errors(): void
+    {
+        $this->actingAs($this->superAdmin());
+
+        Livewire::test(EditBooking::class, ['record' => $this->booking()->id])
+            ->fillForm([
+                'admin_notes' => str_repeat('ř', 40000),
+                'customer_notes' => str_repeat('ř', 40000),
+                'end_date' => today()->addYears(90)->toDateString(),
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['admin_notes', 'customer_notes', 'end_date']);
+    }
+
+    public function test_zero_price_does_not_bring_a_cancelled_booking_back(): void
+    {
+        $this->actingAs($this->superAdmin());
+        $booking = $this->booking(['status' => 'cancelled']);
+
+        Livewire::test(EditBooking::class, ['record' => $booking->id])->set('data.total_price', '0')->call('save')->assertHasNoFormErrors();
+
+        $this->assertSame(['cancelled', 0], [$booking->fresh()->status, $booking->fresh()->total_price]);
+    }
+
+    public function test_super_admin_cannot_remove_their_own_flag(): void
+    {
+        $super = $this->superAdmin();
+        $other = $this->superAdmin();
+        $this->actingAs($super);
+
+        Livewire::test(EditUser::class, ['record' => $super->id])->set('data.is_super_admin', false)->call('save')->assertHasNoFormErrors();
+        Livewire::test(EditUser::class, ['record' => $other->id])->fillForm(['is_super_admin' => false])->call('save')->assertHasNoFormErrors();
+
+        $this->assertSame([true, false], [$super->fresh()->is_super_admin, $other->fresh()->is_super_admin]);
     }
 
     private function superAdmin(): User

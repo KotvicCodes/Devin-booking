@@ -70,6 +70,8 @@ class UserResource extends Resource
                             // The value is also enforced server-side in CreateUser/EditUser so a
                             // crafted request cannot bypass this UI guard.
                             ->visible(fn (): bool => (bool) (auth()->user()?->is_super_admin))
+                            // Nobody removes their own flag, so at least one super admin always remains.
+                            ->disabled(fn (?User $record): bool => (bool) $record?->is(auth()->user()))
                             ->columnSpanFull(),
 
                         Toggle::make('can_manage_users')

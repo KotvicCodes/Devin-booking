@@ -8,6 +8,7 @@ use App\Filament\Resources\BookingResource\Pages\EditBooking;
 use App\Filament\Resources\UserResource\Pages\CreateUser;
 use App\Filament\Resources\UserResource\Pages\EditUser;
 use App\Filament\Resources\UserResource\Pages\ListUsers;
+use App\Filament\Widgets\BookingOverview;
 use App\Models\Booking;
 use App\Models\User;
 use App\Settings\GeneralSettings;
@@ -200,6 +201,18 @@ class AdminWorkflowTest extends TestCase
         Livewire::test(EditBooking::class, ['record' => $this->booking()->id])
             ->fillForm(['customer_email' => 'jana@seznam'])->call('save')->assertHasFormErrors(['customer_email'])
             ->fillForm(['customer_email' => 'jana@seznam.cz'])->call('save')->assertHasNoFormErrors();
+    }
+
+    public function test_dashboard_counts_guests_arrivals_and_unpaid_deposits(): void
+    {
+        $this->actingAs($this->superAdmin());
+        $this->booking(['start_date' => today()->subDay(), 'end_date' => today()->addDay(), 'graduate_count' => 3, 'dog_count' => 2, 'paid_amount' => 9000]);
+        $this->booking(['start_date' => today()->subDays(2), 'end_date' => today(), 'graduate_count' => 20, 'paid_amount' => 9000]); // leaves today
+        $this->booking(['customer_email' => 'soon@example.com', 'payment_due_at' => today()->addDays(2)]);
+        $this->booking(['start_date' => today()->addDays(31), 'end_date' => today()->addDays(33)]);
+        $this->booking(['status' => 'cancelled']);
+
+        Livewire::test(BookingOverview::class)->assertSeeInOrder(['Dnes v chatě', '3 hosté', 'Příjezdy v příštích 30 dnech', '1', 'Čeká na zálohu', '2', '1 × splatnost do 3 dnů']);
     }
 
     private function superAdmin(): User

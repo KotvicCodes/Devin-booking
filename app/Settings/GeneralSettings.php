@@ -21,6 +21,12 @@ class GeneralSettings extends Settings
     public string $bank_account_number;
     public string $bank_code;
 
+    // Shown to guests on the booking page and in e-mails; empty values are left out
+    public string $contact_email;
+    public string $contact_phone;
+    public string $house_rules_url;
+    public string $privacy_policy_url;
+
     // Groups these settings together in the database and cache
     public static function group(): string
     {

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\BookingUpdated;
 use App\Mail\DepositFullReceived;
 use App\Mail\DepositUnderpaid;
 use App\Models\Booking;
@@ -156,6 +157,14 @@ class BookingLifecycleTest extends TestCase
         $booking->fresh()->update(['status' => 'pending', 'payment_due_at' => today()->toDateString()]);
 
         $this->assertSame(today()->toDateString(), $booking->fresh()->payment_due_at->toDateString());
+    }
+
+    public function test_booking_that_became_free_does_not_thank_for_a_deposit(): void
+    {
+        $this->booking()->fresh()->update(['total_price' => 0]);
+
+        Mail::assertNotQueued(DepositFullReceived::class);
+        Mail::assertQueued(BookingUpdated::class, 1);
     }
 
     public function test_removing_a_wrong_payment_brings_back_the_deadline_with_time_to_pay(): void

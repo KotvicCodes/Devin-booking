@@ -38,7 +38,8 @@ class BookingObserver
 
         $mail = match (true) {
             $booking->status === Booking::CANCELLED => $booking->wasChanged('status') ? new BookingCancelled($booking) : null,
-            $booking->wasChanged('status') && $booking->status === Booking::DEPOSIT_PAID => new DepositFullReceived($booking),
+            // Without a deposit there is nothing to thank for, for example when the stay became free.
+            $booking->wasChanged('status') && $booking->status === Booking::DEPOSIT_PAID && $booking->deposit_amount > 0 => new DepositFullReceived($booking),
             $paymentArrived && $booking->remainingDeposit() > 0 => new DepositUnderpaid($booking),
             $booking->wasChanged(self::ANNOUNCED) => new BookingUpdated($booking),
             default => null,

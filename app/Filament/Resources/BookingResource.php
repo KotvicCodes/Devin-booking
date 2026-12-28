@@ -275,7 +275,7 @@ class BookingResource extends Resource
                             ->label('Záloha splatná do')
                             ->native(false)
                             ->displayFormat('d.m.Y')
-                            ->helperText('Prázdné pole = podle Obecného nastavení. Nezaplacená rezervace se zruší následující den v poledne, pokud pobyt ještě nezačal. Změnou datumu hostovi lhůtu prodloužíte.'),
+                            ->helperText('Prázdné pole = podle Obecného nastavení. Nezaplacená rezervace se zruší následující den v poledne, pokud pobyt ještě nezačal. Změnou datumu hostovi lhůtu prodloužíte, nejvýš do dne příjezdu.'),
                     ])->columns(1),
                 Section::make('Historie')
                     ->columnSpanFull()

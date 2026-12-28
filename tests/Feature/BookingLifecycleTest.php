@@ -140,6 +140,24 @@ class BookingLifecycleTest extends TestCase
         $this->assertSame(today()->addDays(14)->toDateString(), $this->booking()->payment_due_at->toDateString());
     }
 
+    public function test_deadline_moves_with_an_earlier_arrival_and_cannot_be_set_after_it(): void
+    {
+        $moved = $this->booking();
+        $moved->fresh()->update(['start_date' => today()->addDays(3), 'end_date' => today()->addDays(5)]);
+        $typed = $this->booking(['payment_due_at' => today()->addDays(60)]);
+
+        $this->assertSame(today()->addDays(3)->toDateString(), $moved->fresh()->payment_due_at->toDateString());
+        $this->assertSame(today()->addDays(30)->toDateString(), $typed->fresh()->payment_due_at->toDateString());
+    }
+
+    public function test_booking_can_be_reopened_with_a_deadline_today(): void
+    {
+        $booking = $this->booking(['status' => 'cancelled']);
+        $booking->fresh()->update(['status' => 'pending', 'payment_due_at' => today()->toDateString()]);
+
+        $this->assertSame(today()->toDateString(), $booking->fresh()->payment_due_at->toDateString());
+    }
+
     public function test_removing_a_wrong_payment_brings_back_the_deadline_with_time_to_pay(): void
     {
         $booking = $this->booking(['start_date' => today()->addDays(90), 'end_date' => today()->addDays(92)]);

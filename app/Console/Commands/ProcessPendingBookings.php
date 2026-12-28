@@ -1,76 +1,92 @@
 <?php
 
-// Handles the pending bookings
-
 namespace App\Console\Commands;
 
+use App\Mail\BookingCancelledNotPaid;
+use App\Mail\PaymentWarning;
 use App\Models\Booking;
-use App\Settings\GeneralSettings;
+use App\Support\AdminAlert;
 use Illuminate\Console\Command;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Throwable;
 
 class ProcessPendingBookings extends Command
 {
+    /**
+     * Payments are due by the end of a day, but the bank import only runs from the morning. The
+     * grace period lets a payment sent on the last evening arrive before the booking is cancelled.
+     */
+    public const GRACE_HOURS = 12;
+
     protected $signature = 'bookings:process-pending';
 
-    protected $description = 'Evaluates pending bookings, sends payment warnings, and cancels expired reservations.';
+    protected $description = 'Sends deposit reminders and cancels bookings whose payment deadline has passed';
 
-    public function handle(GeneralSettings $settings): void
+    public function handle(): int
     {
-        Log::channel('bookings')->info('CRON: Starting background scan for pending bookings.');
+        $failed = 0;
 
-        // Only get pending bookings
-        $pendingBookings = Booking::where('status', 'pending')->get();
-
-        foreach ($pendingBookings as $booking) {
-
-            // Skip condition
-            if (empty($booking->customer_email) || $booking->total_price <= 0 || !$booking->enforce_payment_deadline) {
-                continue;
-            }
-
-            $expirationDate = $booking->created_at->copy()->addDays($settings->pending_window);
-            $daysRemaining = Carbon::now()->diffInDays($expirationDate, false);
-
-            if ($daysRemaining < 0) { // If expired
-
-                Mail::to($booking->customer_email)->queue(new \App\Mail\BookingCancelledNotPaid($booking));
-
-                // Updates the database quietly to prevent the BookingObserver from waking up and sending duplicate general update emails
-                $booking->updateQuietly(['status' => 'cancelled']);
-
-                Log::channel('bookings')->info("CRON: Booking ID {$booking->id} expired and was cancelled.");
-
-            } elseif ($daysRemaining >= 0 && $daysRemaining <= 1) { // Last warning (1 day or less remaining)
-
-                // If not warned recently
-                if ($booking->last_warning_at === null || $booking->last_warning_at->diffInHours(Carbon::now()) >= 24) {
-
-                    Mail::to($booking->customer_email)->queue(new \App\Mail\PaymentWarning($booking, 1));
-
-                    // Update last warning
-                    $booking->updateQuietly(['last_warning_at' => Carbon::now()]);
-
-                    Log::channel('bookings')->info("CRON: Sent 1-day payment warning for Booking ID {$booking->id}.");
+        Booking::query()
+            ->where('status', Booking::PENDING)
+            ->where('enforce_payment_deadline', true)
+            ->where('end_date', '>=', today()) // finished stays are history
+            ->where('total_price', '>', 0)
+            ->whereNotNull('customer_email')->where('customer_email', '!=', '')
+            ->whereNotNull('payment_due_at')
+            ->eachById(function (Booking $booking) use (&$failed) {
+                try {
+                    $this->process($booking);
+                } catch (Throwable $e) {
+                    $failed++;
+                    Log::channel('bookings')->error('Pending booking could not be processed', ['booking_id' => $booking->id, 'exception' => $e::class]);
                 }
+            });
 
-            } elseif ($daysRemaining > 1 && $daysRemaining <= 3) { // First warning (2-3 days remaining)
+        return $failed ? self::FAILURE : self::SUCCESS;
+    }
 
-                // If not warned yet
-                if ($booking->last_warning_at === null) {
+    private function process(Booking $booking): void
+    {
+        $due = $booking->payment_due_at;
 
-                    Mail::to($booking->customer_email)->queue(new \App\Mail\PaymentWarning($booking, 3));
+        if ($due->copy()->addHours(self::GRACE_HOURS)->isPast()) {
+            // Checked again in the UPDATE itself: a payment may have arrived since the booking was loaded.
+            $cancelled = Booking::whereKey($booking->id)->where('status', Booking::PENDING)
+                ->where('paid_amount', $booking->paid_amount)->update(['status' => Booking::CANCELLED]);
 
-                    // Update last warning
-                    $booking->updateQuietly(['last_warning_at' => Carbon::now()]);
+            if ($cancelled) {
+                Mail::to($booking->customer_email)->queue(new BookingCancelledNotPaid($booking));
+                Log::channel('bookings')->info('Unpaid booking cancelled', ['booking_id' => $booking->id]);
 
-                    Log::channel('bookings')->info("CRON: Sent 3-day payment warning for Booking ID {$booking->id}.");
+                if ($booking->paid_amount > 0) {
+                    AdminAlert::send('Zrušená rezervace s částečnou platbou', [
+                        "Rezervace č. {$booking->id} byla zrušena, protože host nezaplatil celou zálohu.",
+                        'Část peněz ale poslal, domluvte se s ním na vrácení nebo doplacení.',
+                    ]);
                 }
             }
+
+            return;
         }
 
-        Log::channel('bookings')->info('CRON: Background scan completed.');
+        if ($due->isPast()) {
+            return;
+        }
+
+        // Two reminders, counted in calendar days: three days before the deadline and the day before it.
+        $daysLeft = (int) today()->diffInDays($due->copy()->startOfDay());
+        $warnedAt = $booking->last_warning_at;
+        $lastReminderDay = $due->copy()->startOfDay()->subDay();
+
+        $sendFirst = $daysLeft <= 3 && $warnedAt === null;
+        $sendLast = $daysLeft <= 1 && $warnedAt?->lt($lastReminderDay);
+
+        if ($sendFirst || $sendLast) {
+            // Quietly: a reminder is not a change the guest should get another e-mail about.
+            $booking->updateQuietly(['last_warning_at' => now()]);
+            Mail::to($booking->customer_email)->queue(new PaymentWarning($booking));
+            Log::channel('bookings')->info('Deposit reminder queued', ['booking_id' => $booking->id]);
+        }
     }
 }

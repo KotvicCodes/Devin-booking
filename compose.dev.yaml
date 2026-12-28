@@ -1,118 +1,94 @@
+# Development stack with a local mailbox and demo data. It never sends a real e-mail.
+#
+#   docker compose -f compose.dev.yaml up -d --build --wait
+#   docker compose -f compose.dev.yaml exec app php artisan db:seed
+#
+#   http://localhost        the app, administration at /admin
+#   http://localhost:8025   every e-mail the app sent
+#
+# PHP and template changes show up immediately. After a change in resources/css, resources/js or
+# the dependencies, run the first command again. The ports are open only on this computer.
+name: devin-booking-dev
+
+x-app: &app
+  build: .
+  image: devin-booking-dev:latest
+  env_file: .dev.env
+  environment:
+    PHP_OPCACHE_VALIDATE_TIMESTAMPS: 1
+  restart: unless-stopped
+  init: true
+  volumes:
+    # Read-only and path by path, so vendor/ and the built frontend come from the image.
+    - ./app:/var/www/html/app:ro
+    - ./bootstrap/app.php:/var/www/html/bootstrap/app.php:ro
+    - ./bootstrap/providers.php:/var/www/html/bootstrap/providers.php:ro
+    - ./config:/var/www/html/config:ro
+    - ./database:/var/www/html/database:ro
+    - ./lang:/var/www/html/lang:ro
+    - ./resources:/var/www/html/resources:ro
+    - ./routes:/var/www/html/routes:ro
+    - storage-data:/var/www/html/storage
+
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: devin-booking-app:latest
-    env_file:
-      - .dev.env
-    restart: unless-stopped
+    <<: *app
     depends_on:
       db:
         condition: service_healthy
-      meilisearch:
-        condition: service_started
-    volumes:
-      - .:/var/www/html
-      - vendor-data:/var/www/html/vendor
-      - storage-data:/var/www/html/storage
     ports:
-      - "80:80"
+      - "127.0.0.1:80:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+      start_interval: 2s
 
   queue:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: devin-booking-app:latest
-    env_file:
-      - .dev.env
-    restart: unless-stopped
+    <<: *app
+    # Unlike queue:work, listen picks up code changes without a restart.
+    command: php artisan queue:listen --tries=3 --sleep=1
     depends_on:
-      db:
+      app:
         condition: service_healthy
-      meilisearch:
-        condition: service_started
-    command: php artisan queue:work --tries=3 --sleep=3
-    volumes:
-      - .:/var/www/html
-      - vendor-data:/var/www/html/vendor
-      - storage-data:/var/www/html/storage
 
   scheduler:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: devin-booking-app:latest
-    env_file:
-      - .dev.env
-    restart: unless-stopped
-    depends_on:
-      db:
-        condition: service_healthy
-      meilisearch:
-        condition: service_started
+    <<: *app
     command: php artisan schedule:work
-    volumes:
-      - .:/var/www/html
-      - vendor-data:/var/www/html/vendor
-      - storage-data:/var/www/html/storage
+    depends_on:
+      app:
+        condition: service_healthy
 
   db:
-    image: mysql:8.0
+    # Same version as production (compose.yaml)
+    image: mysql:8.0.36
     restart: unless-stopped
-    env_file:
-      - .dev.env
     environment:
-      DB_DATABASE: ${DB_DATABASE:-devin_booking}
-      DB_USER: ${DB_USERNAME:-devin}
-      DB_PASSWORD: ${DB_PASSWORD:-change_me}
-      DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_change_me}
-    command:
-      --innodb-buffer-pool-size=64M --max-connections=50
+      MYSQL_DATABASE: devin_booking
+      MYSQL_USER: devin
+      MYSQL_PASSWORD: change_me
+      MYSQL_ROOT_PASSWORD: root_change_me
+    command: --innodb-buffer-pool-size=64M --max-connections=50
     volumes:
       - db-data:/var/lib/mysql
     ports:
-      - "3306:3306"
-    deploy:
-      resources:
-        limits:
-          memory: 256M
-        reservations:
-          memory: 128M
+      - "127.0.0.1:3306:3306"
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1"]
-      interval: 5s
+      interval: 10s
       timeout: 5s
       retries: 10
-
-  meilisearch:
-    image: getmeili/meilisearch:latest
-    restart: unless-stopped
-    environment:
-      MEILI_NO_ANALYTICS: "false"
-    volumes:
-      - meilisearch-data:/meili_data
-    ports:
-      - "7700:7700"
-    healthcheck:
-      test:
-        - CMD
-        - wget
-        - '--no-verbose'
-        - '--spider'
-        - 'http://127.0.0.1:7700/health'
-      retries: 3
-      timeout: 5s
+      start_period: 60s
+      start_interval: 2s
 
   mailpit:
     image: axllent/mailpit:latest
     restart: unless-stopped
     ports:
-      - "1025:1025"
-      - "8025:8025"
+      - "127.0.0.1:8025:8025"
 
 volumes:
   db-data:
   storage-data:
-  vendor-data:
-  meilisearch-data:

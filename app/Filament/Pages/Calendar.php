@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Resources\BookingResource;
 use App\Livewire\BookingCalendarWidget;
 use Filament\Pages\Page;
 
@@ -15,6 +16,11 @@ class Calendar extends Page
     protected static ?string $title = 'Kalendář rezervací';
 
     protected string $view = 'filament.pages.calendar';
+
+    public static function canAccess(): bool
+    {
+        return BookingResource::canViewAny();
+    }
 
     // Injects the calendar widget into the top of this specific page
     protected function getHeaderWidgets(): array

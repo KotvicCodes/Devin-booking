@@ -1,0 +1,163 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Pages\GeneralSettings as SettingsPage;
+use App\Filament\Resources\BookingResource\Pages\CreateBooking;
+use App\Filament\Resources\BookingResource\Pages\EditBooking;
+use App\Filament\Resources\UserResource\Pages\CreateUser;
+use App\Filament\Resources\UserResource\Pages\ListUsers;
+use App\Models\Booking;
+use App\Models\User;
+use App\Settings\GeneralSettings;
+use Filament\Actions\DeleteBulkAction;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Mail;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class AdminWorkflowTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Mail::fake();
+    }
+
+    public function test_stale_edit_form_does_not_overwrite_a_payment_recorded_meanwhile(): void
+    {
+        $this->actingAs($this->superAdmin());
+        $booking = $this->booking();
+        $form = Livewire::test(EditBooking::class, ['record' => $booking->id]);
+
+        $this->travel(5)->seconds();
+        $booking->fresh()->update(['paid_amount' => 1280]); // e.g. the bank import
+
+        $form->fillForm(['admin_notes' => 'stale tab'])->call('save');
+
+        $this->assertSame(1280, $booking->fresh()->paid_amount);
+        $this->assertNull($booking->fresh()->admin_notes);
+
+        // The form now holds fresh data, so a second save goes through.
+        $form->fillForm(['admin_notes' => 'second try'])->call('save')->assertHasNoFormErrors();
+        $this->assertSame([1280, 'second try'], [$booking->fresh()->paid_amount, $booking->fresh()->admin_notes]);
+    }
+
+    public function test_booking_form_rejects_a_stay_without_a_night(): void
+    {
+        $this->actingAs($this->superAdmin());
+
+        Livewire::test(CreateBooking::class)
+            ->fillForm([
+                'customer_name' => 'Test Guest',
+                'start_date' => today()->addDays(5)->toDateString(),
+                'end_date' => today()->addDays(5)->toDateString(),
+                'graduate_count' => 1,
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['end_date']);
+    }
+
+    public function test_payment_deadline_can_be_enforced_on_an_automatically_priced_booking(): void
+    {
+        $this->actingAs($this->superAdmin());
+
+        Livewire::test(CreateBooking::class)
+            ->fillForm(['customer_email' => 'guest@example.com', 'end_date' => today()->addDays(5)->toDateString()])
+            ->assertFormFieldEnabled('enforce_payment_deadline');
+    }
+
+    public function test_super_admin_flag_alone_opens_every_admin_page(): void
+    {
+        $this->actingAs($this->superAdmin());
+
+        $this->get('/admin/processed-transactions')->assertOk();
+    }
+
+    public function test_calendar_is_only_for_people_who_may_see_bookings(): void
+    {
+        $this->actingAs(User::factory()->create(['can_manage_users' => true]))
+            ->get('/admin/calendar')->assertForbidden();
+        $this->actingAs(User::factory()->create(['can_view_bookings' => true]))
+            ->get('/admin/calendar')->assertOk();
+    }
+
+    public function test_booking_viewer_can_open_a_booking_read_only(): void
+    {
+        $booking = $this->booking();
+        $this->actingAs(User::factory()->create(['can_view_bookings' => true]));
+
+        $this->get("/admin/bookings/{$booking->id}")->assertOk()->assertSee('Test Guest');
+        $this->get("/admin/bookings/{$booking->id}/edit")->assertForbidden();
+    }
+
+    public function test_user_manager_cannot_bulk_delete_a_super_admin(): void
+    {
+        $super = $this->superAdmin();
+        $plain = User::factory()->create(['can_view_bookings' => true]);
+        $this->actingAs(User::factory()->create(['can_manage_users' => true]));
+
+        Livewire::test(ListUsers::class)
+            ->selectTableRecords([$super->id, $plain->id])
+            ->callAction(TestAction::make(DeleteBulkAction::class)->table()->bulk());
+
+        $this->assertModelExists($super);
+        $this->assertModelMissing($plain);
+    }
+
+    public function test_nobody_can_delete_their_own_account(): void
+    {
+        $super = $this->superAdmin();
+
+        $this->assertFalse($super->can('delete', $super));
+        $this->assertTrue($super->can('delete', User::factory()->create()));
+    }
+
+    public function test_duplicate_admin_email_is_a_form_error(): void
+    {
+        $this->actingAs($this->superAdmin());
+        User::factory()->create(['email' => 'taken@example.com']);
+
+        Livewire::test(CreateUser::class)
+            ->fillForm(['name' => 'Second', 'email' => 'taken@example.com', 'password' => 'long-enough-password'])
+            ->call('create')
+            ->assertHasFormErrors(['email']);
+    }
+
+    public function test_settings_reject_values_that_would_break_bookings_or_payments(): void
+    {
+        $this->actingAs($this->superAdmin());
+
+        Livewire::test(SettingsPage::class)
+            ->fillForm([
+                'deposit_percentage' => 150,
+                'bed_capacity' => 0,
+                'pending_window' => 1.5,
+                'wood_price' => -1,
+                'bank_account_number' => '123456789', // fails the bank checksum
+                'bank_code' => '20',
+            ])
+            ->call('save')
+            ->assertHasFormErrors(['deposit_percentage', 'bed_capacity', 'pending_window', 'wood_price', 'bank_account_number', 'bank_code']);
+
+        $this->assertSame(30, app(GeneralSettings::class)->bed_capacity);
+    }
+
+    private function superAdmin(): User
+    {
+        return User::factory()->create(['is_super_admin' => true]);
+    }
+
+    private function booking(array $attributes = []): Booking
+    {
+        return Booking::create($attributes + [
+            'customer_name' => 'Test Guest',
+            'start_date' => today()->addDays(30),
+            'end_date' => today()->addDays(32),
+            'graduate_count' => 2,
+        ]);
+    }
+}

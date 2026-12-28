@@ -109,7 +109,7 @@ class DependencyCompatibilityTest extends TestCase
         Livewire::test(SettingsPage::class)
             ->fillForm([
                 'bed_capacity' => 24,
-                'bank_account_number' => '123456789',
+                'bank_account_number' => '2000145399',
                 'bank_code' => '2010',
             ])
             ->call('save')

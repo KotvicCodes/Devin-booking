@@ -4,6 +4,8 @@ namespace App\Filament\Pages;
 
 // Aliases the Spatie settings class to prevent a naming collision with the Filament page class
 use App\Settings\GeneralSettings as BlueprintSettings;
+use App\Support\BankAccount;
+use Closure;
 use Filament\Forms;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Section;
@@ -42,42 +44,54 @@ class GeneralSettings extends SettingsPage
                     ->columnSpanFull()
                     ->schema([
                         Forms\Components\TextInput::make('graduate_price')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->maxValue(1_000_000)
                             ->required()
                             ->suffix('Kč')
                             ->label('Cena absolvent')
                             ->disabled($readOnly),
 
                         Forms\Components\TextInput::make('student_price')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->maxValue(1_000_000)
                             ->required()
                             ->suffix('Kč')
                             ->label('Cena student')
                             ->disabled($readOnly),
 
                         Forms\Components\TextInput::make('child_price')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->maxValue(1_000_000)
                             ->required()
                             ->suffix('Kč')
                             ->label('Cena dítě')
                             ->disabled($readOnly),
 
                         Forms\Components\TextInput::make('external_price')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->maxValue(1_000_000)
                             ->required()
                             ->suffix('Kč')
-                            ->label('Cena cizí')
+                            ->label('Cena externista')
                             ->disabled($readOnly),
 
                         Forms\Components\TextInput::make('dog_price')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->maxValue(1_000_000)
                             ->required()
                             ->suffix('Kč')
                             ->label('Cena pes')
                             ->disabled($readOnly),
 
                         Forms\Components\TextInput::make('wood_price')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->maxValue(1_000_000)
                             ->required()
                             ->suffix('Kč')
                             ->label('Cena dřevo')
@@ -91,12 +105,21 @@ class GeneralSettings extends SettingsPage
                         Forms\Components\TextInput::make('bank_account_number')
                             ->required()
                             ->label('Číslo účtu')
+                            ->placeholder('19-2000145399')
+                            ->helperText('Bez kódu banky. Kontroluje se platnost čísla, aby platby nechodily na cizí účet.')
+                            ->rule(fn () => function (string $attribute, mixed $value, Closure $fail): void {
+                                if (! BankAccount::isValidNumber((string) $value)) {
+                                    $fail('Tohle není platné číslo českého účtu. Zkontrolujte překlepy.');
+                                }
+                            })
                             ->columnSpan(2)
                             ->disabled($readOnly),
 
                         Forms\Components\TextInput::make('bank_code')
                             ->required()
                             ->label('Kód banky')
+                            ->regex('/^\d{4}$/')
+                            ->validationMessages(['regex' => 'Kód banky má čtyři číslice.'])
                             ->prefix('/')
                             ->disabled($readOnly),
                     ])->columns(3),
@@ -104,26 +127,66 @@ class GeneralSettings extends SettingsPage
                     ->columnSpanFull()
                     ->schema([
                         Forms\Components\TextInput::make('bed_capacity')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(1)
+                            ->maxValue(1000)
                             ->required()
                             ->suffix('lůžek')
                             ->label('Kapacita')
                             ->disabled($readOnly),
 
                         Forms\Components\TextInput::make('pending_window')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(1)
+                            ->maxValue(365)
+                            ->helperText('Platí pro nové rezervace. Lhůta už vytvořených rezervací se nezmění.')
                             ->required()
                             ->suffix('dní')
-                            ->label('Okno na zaplacení záruky')
+                            ->label('Lhůta na zaplacení zálohy')
                             ->disabled($readOnly),
 
                         Forms\Components\TextInput::make('deposit_percentage')
-                            ->numeric()
+                            ->integer()
+                            ->minValue(0)
+                            ->maxValue(100)
+                            ->helperText('0 % = rezervace se potvrdí hned, bez zálohy.')
                             ->suffix('%')
                             ->required()
-                            ->label('Záruka procenta')
+                            ->label('Záloha z ceny')
                             ->disabled($readOnly),
                     ])->columns(3),
+                Section::make('Kontakt a dokumenty')
+                    ->description('Zobrazí se hostům na webu a v e-mailech. Prázdná pole se vynechají.')
+                    ->columnSpanFull()
+                    ->schema([
+                        Forms\Components\TextInput::make('contact_email')
+                            ->label('Kontaktní e-mail')
+                            ->helperText('Sem chodí i odpovědi hostů na automatické e-maily.')
+                            ->email()
+                            ->maxLength(255)
+                            ->dehydrateStateUsing(fn (?string $state): string => (string) $state)
+                            ->disabled($readOnly),
+
+                        Forms\Components\TextInput::make('contact_phone')
+                            ->label('Kontaktní telefon')
+                            ->maxLength(50)
+                            ->dehydrateStateUsing(fn (?string $state): string => (string) $state)
+                            ->disabled($readOnly),
+
+                        Forms\Components\TextInput::make('house_rules_url')
+                            ->label('Odkaz na podmínky ubytování')
+                            ->url()
+                            ->maxLength(500)
+                            ->dehydrateStateUsing(fn (?string $state): string => (string) $state)
+                            ->disabled($readOnly),
+
+                        Forms\Components\TextInput::make('privacy_policy_url')
+                            ->label('Odkaz na zásady ochrany osobních údajů')
+                            ->url()
+                            ->maxLength(500)
+                            ->dehydrateStateUsing(fn (?string $state): string => (string) $state)
+                            ->disabled($readOnly),
+                    ])->columns(2),
             ]);
     }
 

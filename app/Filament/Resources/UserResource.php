@@ -15,6 +15,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Validation\Rules\Password;
 
 class UserResource extends Resource
 {
@@ -36,27 +37,35 @@ class UserResource extends Resource
         return $form
             ->schema([
                 TextInput::make('name')
+                    ->label('Jméno')
                     ->required()
                     ->maxLength(255),
 
                 TextInput::make('email')
+                    ->label('E-mail')
                     ->email()
                     ->required()
+                    ->unique(ignoreRecord: true)
                     ->maxLength(255),
 
                 TextInput::make('password')
+                    ->label('Heslo')
                     ->password()
+                    ->revealable()
+                    ->autocomplete('new-password')
+                    ->rule(Password::default())
+                    ->helperText(fn (string $operation): string => $operation === 'edit' ? 'Ponechte prázdné, pokud se heslo nemění.' : 'Alespoň 12 znaků.')
                     ->required(fn (string $operation): bool => $operation === 'create')
                     ->dehydrated(fn ($state) => filled($state))
                     ->maxLength(255),
 
                 Section::make('Systémová oprávnění')
                     ->columnSpanFull()
-                    ->description('Toggle the specific actions this staff member is allowed to perform.')
+                    ->description('Co smí tento správce v administraci dělat.')
                     ->schema([
                         Toggle::make('is_super_admin')
                             ->label('Super administrátor')
-                            ->helperText('Grants absolute access to all system features.')
+                            ->helperText('Neomezený přístup ke všem funkcím systému.')
                             // Only an existing super admin may see or grant the super-admin flag.
                             // The value is also enforced server-side in CreateUser/EditUser so a
                             // crafted request cannot bypass this UI guard.
@@ -83,8 +92,11 @@ class UserResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('name')
+                    ->label('Jméno')
+                    ->searchable()
                     ->sortable(),
                 TextColumn::make('email')
+                    ->label('E-mail')
                     ->sortable()
                     ->searchable(),
                 IconColumn::make('is_super_admin')
@@ -102,9 +114,6 @@ class UserResource extends Resource
                 IconColumn::make('can_manage_financials')
                     ->boolean()
                     ->label('Správa financí'),
-            ])
-            ->filters([
-                //
             ])
             ->recordActions([
                 EditAction::make()
@@ -124,16 +133,9 @@ class UserResource extends Resource
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
-                    DeleteBulkAction::make(),
+                    DeleteBulkAction::make()->authorizeIndividualRecords('delete'),
                 ]),
             ]);
-    }
-
-    public static function getRelations(): array
-    {
-        return [
-            //
-        ];
     }
 
     public static function getPages(): array

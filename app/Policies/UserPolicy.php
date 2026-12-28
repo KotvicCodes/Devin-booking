@@ -13,7 +13,8 @@ class UserPolicy
      */
     public function before(User $user, string $ability): ?bool
     {
-        if ($user->is_super_admin) {
+        // Even a super admin must not lock everyone out by deleting their own account.
+        if ($user->is_super_admin && ! in_array($ability, ['delete', 'forceDelete'], true)) {
             return true;
         }
 
@@ -61,11 +62,11 @@ class UserPolicy
      */
     public function delete(User $user, User $model): bool
     {
-        if ($model->is_super_admin && ! $user->is_super_admin) {
+        if ($model->is($user) || ($model->is_super_admin && ! $user->is_super_admin)) {
             return false;
         }
 
-        return $user->can_manage_users;
+        return $user->is_super_admin || $user->can_manage_users;
     }
 
     /**
@@ -101,11 +102,11 @@ class UserPolicy
      */
     public function forceDelete(User $user, User $model): bool
     {
-        if ($model->is_super_admin && ! $user->is_super_admin) {
+        if ($model->is($user) || ($model->is_super_admin && ! $user->is_super_admin)) {
             return false;
         }
 
-        return $user->can_manage_users;
+        return $user->is_super_admin || $user->can_manage_users;
     }
 
     /**

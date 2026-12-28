@@ -12,6 +12,11 @@ class BookingCalendarWidget extends FullCalendarWidget
     // Ensures the calendar stretches across the entire width of the screen
     protected int|string|array $columnSpan = 'full';
 
+    public static function canView(): bool
+    {
+        return BookingResource::canViewAny();
+    }
+
     public function config(): array
     {
         return [
@@ -32,28 +37,22 @@ class BookingCalendarWidget extends FullCalendarWidget
 
     public function fetchEvents(FetchInfo $fetchInfo): array
     {
+        abort_unless(static::canView(), 403);
+
         return Booking::query()
+            ->active()
             // Filters the database query to only load bookings visible in the current month view
             ->where('start_date', '<=', $fetchInfo['end'])
             ->where('end_date', '>=', $fetchInfo['start'])
             ->get()
-            ->map(function (Booking $booking) {
-                // Calculates the combined guest total across all pricing tiers
-                $totalGuests = $booking->graduate_count + $booking->student_count + $booking->child_count + $booking->external_count;
-
-                // Constructs the summary string to be displayed in the browser tooltip
-                $hoverText = "{$totalGuests} Guests | {$booking->total_price} CZK | Status: {$booking->status}";
-
-                // Returns a raw array. FullCalendar automatically moves non-standard keys like 'description' into its internal 'extendedProps' object.
-                return [
-                    'id' => $booking->id,
-                    'title' => $booking->customer_name,
-                    'start' => $booking->start_date->format('Y-m-d'),
-                    'end' => $booking->end_date->format('Y-m-d'),
-                    'url' => BookingResource::getUrl('edit', ['record' => $booking->id]),
-                    'description' => $hoverText,
-                ];
-            })
+            ->map(fn (Booking $booking) => [
+                'id' => $booking->id,
+                'title' => $booking->customer_name.' ('.($booking->reserve_whole ? 'celá chata' : $booking->guestCount()).')',
+                'start' => $booking->start_date->toDateString(),
+                'end' => $booking->end_date->toDateString(),
+                'url' => BookingResource::getUrl(BookingResource::canEdit($booking) ? 'edit' : 'view', ['record' => $booking]),
+                'color' => $booking->status === Booking::DEPOSIT_PAID ? '#15803D' : '#B45309',
+            ])
             ->toArray();
     }
 }

@@ -4,17 +4,21 @@ namespace App\Filament\Resources;
 
 use App\Filament\Resources\BookingResource\Pages;
 use App\Models\Booking;
+use App\Services\BookingPayments;
 use App\Settings\GeneralSettings;
+use App\Support\Czech;
 use Carbon\Carbon;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Forms;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
@@ -22,15 +26,18 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\HtmlString;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class BookingResource extends Resource
 {
     protected static ?string $model = Booking::class;
 
-    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-rectangle-stack';
+    protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-home-modern';
 
     // Sets the plural and singular names for the resource in the navigation menu
     protected static ?string $modelLabel = 'Rezervace';
@@ -64,8 +71,13 @@ class BookingResource extends Resource
 
                         TextInput::make('customer_phone')
                             ->label('Telefonní číslo')
-                            ->tel()
                             ->maxLength(255),
+
+                        Toggle::make('show_name_publicly')
+                            ->label('Zobrazit jméno ve veřejném kalendáři')
+                            ->helperText('Zapněte jen se souhlasem hosta. Jinak se na webu ukáže „Obsazeno“.')
+                            ->columnSpanFull()
+                            ->default(false),
                     ])->columns(3),
 
                 // Core scheduling and current state of the reservation
@@ -76,15 +88,17 @@ class BookingResource extends Resource
                             ->label('Datum příjezdu')
                             ->required()
                             ->native(false)
-                            ->displayFormat('d.m.Y'),
+                            ->displayFormat('d.m.Y')
+                            ->live(onBlur: true),
 
-                        // Ensures the end date cannot be set before the start date
+                        // Guests are counted and charged per night, so there must be at least one
                         DatePicker::make('end_date')
                             ->label('Datum odjezdu')
                             ->required()
                             ->native(false)
                             ->displayFormat('d.m.Y')
-                            ->afterOrEqual('start_date')
+                            ->after('start_date')
+                            ->minDate(fn (Get $get) => filled($get('start_date')) ? Carbon::parse($get('start_date'))->addDay() : null)
                             ->live(onBlur: true)
                             ->afterStateUpdated(function ($state, Set $set) {
                                 if (! empty($state) && Carbon::parse($state)->endOfDay()->isPast()) {
@@ -95,13 +109,11 @@ class BookingResource extends Resource
 
                         Forms\Components\Select::make('status')
                             ->label('Stav')
-                            ->options([
-                                'pending' => 'Nezaplaceno',
-                                'deposit_paid' => 'Záloha zaplacena',
-                                'cancelled' => 'Zrušeno',
-                            ])
+                            ->options(Booking::STATUS_LABELS)
                             ->required()
-                            ->default('pending'),
+                            ->selectablePlaceholder(false)
+                            ->helperText('Po zaplacení zálohy se změní sám.')
+                            ->default(Booking::PENDING),
                     ])->columns(3),
 
                 // Manages the specific guest metrics required for capacity and pricing calculations
@@ -110,32 +122,37 @@ class BookingResource extends Resource
                     ->schema([
                         TextInput::make('graduate_count')
                             ->label('Absolventi')
-                            ->numeric()
+                            ->integer()
                             ->default(0)
-                            ->minValue(0),
+                            ->minValue(0)
+                            ->maxValue(500),
 
                         TextInput::make('student_count')
                             ->label('Studenti')
-                            ->numeric()
+                            ->integer()
                             ->default(0)
-                            ->minValue(0),
+                            ->minValue(0)
+                            ->maxValue(500),
 
                         TextInput::make('child_count')
                             ->label('Děti')
-                            ->numeric()
+                            ->integer()
                             ->default(0)
-                            ->minValue(0),
+                            ->minValue(0)
+                            ->maxValue(500),
 
                         TextInput::make('external_count')
                             ->label('Externisté')
-                            ->numeric()
+                            ->integer()
                             ->default(0)
-                            ->minValue(0),
+                            ->minValue(0)
+                            ->maxValue(500),
                         TextInput::make('dog_count')
                             ->label('Psi')
-                            ->numeric()
+                            ->integer()
                             ->default(0)
-                            ->minValue(0),
+                            ->minValue(0)
+                            ->maxValue(500),
                         Toggle::make('reserve_whole')
                             ->label('Rezervovat celou chatu')
                             ->helperText('Zabrání dalším hostům v rezervaci překrývajících se termínů bez ohledu na volnou kapacitu lůžek.')
@@ -148,12 +165,13 @@ class BookingResource extends Resource
                     ->schema([
                         TextInput::make('total_price')
                             ->label('Celková cena')
-                            ->numeric()
+                            ->integer()
                             ->minValue(0)
+                            ->maxValue(10_000_000)
                             ->suffix('Kč')
                             ->placeholder('Vypočítáno automaticky')
                             ->nullable()
-                            ->helperText('Ponechte prázdné pro automatický výpočet při uložení rezervace.')
+                            ->helperText('Prázdné pole = výpočet podle ceníku. Zadaná částka má přednost.')
                             ->live(onBlur: true)
                             ->afterStateUpdated(function (Set $set, $state) {
                                 if ($state === '0' || $state === 0) {
@@ -170,12 +188,12 @@ class BookingResource extends Resource
 
                         TextInput::make('deposit_amount')
                             ->label('Výše zálohy v Kč')
-                            ->numeric()
+                            ->integer()
                             ->minValue(0)
+                            ->maxValue(10_000_000)
                             ->suffix('Kč')
                             ->nullable()
                             ->placeholder('Generováno automaticky')
-                            ->helperText('Ponechte prázdné pro automatický výpočet při uložení rezervace.')
                             ->helperText(function () {
                                 $settings = app(GeneralSettings::class);
                                 $percentage = $settings->deposit_percentage ?? 0;
@@ -185,16 +203,19 @@ class BookingResource extends Resource
 
                         TextInput::make('paid_amount')
                             ->label('Přijatá částka')
-                            ->numeric()
+                            ->integer()
                             ->minValue(0)
+                            ->maxValue(10_000_000)
                             ->suffix('Kč')
                             ->default(0)
-                            ->helperText('Už přijatá částka.'),
+                            ->helperText('Celkem přijato. Novou platbu zapište raději tlačítkem „Zapsat platbu“.'),
 
                         TextInput::make('variable_symbol')
                             ->label('Variabilní symbol')
                             ->nullable()
                             ->unique(ignoreRecord: true)
+                            ->regex('/^[1-9]\d{0,9}$/')
+                            ->validationMessages(['regex' => 'Variabilní symbol má nejvýš 10 číslic a nezačíná nulou.'])
                             ->placeholder('Generováno automaticky')
                             ->helperText('Ponechte prázdné pro automatické vygenerování při uložení rezervace.'),
                     ])->columns(4),
@@ -243,28 +264,25 @@ class BookingResource extends Resource
                                 return 'Automaticky odesílá upozornění na platbu a zruší rezervaci při nezaplacení.';
                             })
                             ->default(false)
-                            ->disabled(fn (Get $get): bool => empty($get('customer_email')) || $get('total_price') <= 0 || (! empty($get('end_date')) && Carbon::parse($get('end_date'))->endOfDay()->isPast()))
+                            ->disabled(fn (Get $get): bool => empty($get('customer_email')) || (filled($get('total_price')) && (int) $get('total_price') === 0) || (! empty($get('end_date')) && Carbon::parse($get('end_date'))->endOfDay()->isPast()))
                             ->dehydrated(),
-                    ])->columns(1),
-                Section::make('Administrační data')
-                    ->columnSpanFull()
-                    ->description('Změň pokud víš co děláš, může způsobit problémy u kontroly záloh')
-                    ->schema([
-                        DatePicker::make('last_warning_at')
-                            ->displayFormat('d.m.Y')
-                            ->label('Naposledy upozorněno na platbu')
-                            ->helperText('! Změna může něco rozbít !'),
-                        DatePicker::make('created_at')
-                            ->displayFormat('d.m.Y')
-                            ->label('Datum vytvoření')
-                            ->helperText('! Změna může něco rozbít !'),
-                        DatePicker::make('updated_at')
-                            ->displayFormat('d.m.Y')
-                            ->label('Naposledy upraveno')
-                            ->helperText('! Změna může něco rozbít !'),
-                    ])->columns(3),
-            ]);
 
+                        DatePicker::make('payment_due_at')
+                            ->label('Záloha splatná do')
+                            ->native(false)
+                            ->displayFormat('d.m.Y')
+                            ->helperText('Prázdné pole = podle Obecného nastavení. Nezaplacená rezervace se zruší následující den v poledne. Změnou datumu hostovi lhůtu prodloužíte.'),
+                    ])->columns(1),
+                Section::make('Historie')
+                    ->columnSpanFull()
+                    ->hiddenOn('create')
+                    ->schema([
+                        TextEntry::make('created_at')->label('Vytvořeno')->dateTime('j. n. Y H:i'),
+                        TextEntry::make('updated_at')->label('Naposledy upraveno')->dateTime('j. n. Y H:i'),
+                        TextEntry::make('last_warning_at')->label('Poslední upomínka')->dateTime('j. n. Y H:i')->placeholder('Žádná'),
+                        TextEntry::make('consented_at')->label('Souhlas s podmínkami')->dateTime('j. n. Y H:i')->placeholder('Zadáno správcem'),
+                    ])->columns(4),
+            ]);
     }
 
     public static function table(Table $table): Table
@@ -289,10 +307,26 @@ class BookingResource extends Resource
                     ->searchable()
                     ->sortable(),
 
+                TextColumn::make('guests')
+                    ->label('Hosté')
+                    ->state(fn (Booking $record): string => $record->reserve_whole ? "{$record->guestCount()} (celá chata)" : (string) $record->guestCount()),
+
                 // Displays the customer's email address
                 TextColumn::make('customer_email')
                     ->label('E-mail')
-                    ->searchable(),
+                    ->searchable()
+                    ->toggleable(),
+
+                TextColumn::make('customer_phone')
+                    ->label('Telefon')
+                    ->searchable()
+                    ->toggleable(isToggledHiddenByDefault: true),
+
+                TextColumn::make('variable_symbol')
+                    ->label('VS')
+                    ->searchable()
+                    ->copyable()
+                    ->toggleable(),
 
                 // Displays the total price paid with a currency suffix
                 TextColumn::make('paid_amount')
@@ -312,25 +346,28 @@ class BookingResource extends Resource
                 TextColumn::make('status')
                     ->label('Stav')
                     ->badge()
-                    ->colors([
-                        'warning' => 'pending',
-                        'success' => 'deposit_paid',
-                        'danger' => 'cancelled',
-                    ]),
+                    ->formatStateUsing(fn (string $state): string => Booking::STATUS_LABELS[$state] ?? $state)
+                    ->color(fn (string $state): string => match ($state) {
+                        Booking::PENDING => 'warning',
+                        Booking::DEPOSIT_PAID => 'success',
+                        default => 'danger',
+                    })
+                    ->description(fn (Booking $record): ?string => $record->remainingDeposit() > 0 && $record->enforce_payment_deadline
+                        ? 'splatné '.$record->payment_due_at?->format('j. n. Y') : null),
 
                 // Displays a truncated preview of the customer notes, hiding the column by default
                 TextColumn::make('customer_notes')
                     ->label('Poznámky hosta')
                     ->limit(30)
                     ->tooltip(fn ($state) => $state)
-                    ->toggleable(isToggledHiddenByDefault: false),
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 // Displays a truncated preview of the admin notes, hiding the column by default to save screen space
                 TextColumn::make('admin_notes')
                     ->label('Interní poznámky')
                     ->limit(30)
                     ->tooltip(fn ($state) => $state)
-                    ->toggleable(isToggledHiddenByDefault: false),
+                    ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->headerActions([
                 Action::make('export_csv')
@@ -342,14 +379,18 @@ class BookingResource extends Resource
                 // Allows administrators to filter the table by booking status using a dropdown
                 SelectFilter::make('status')
                     ->label('Stav')
-                    ->options([
-                        'pending' => 'Nezaplaceno',
-                        'deposit_paid' => 'Záloha zaplacena',
-                        'cancelled' => 'Zrušeno',
-                    ]),
+                    ->options(Booking::STATUS_LABELS),
+
+                Filter::make('upcoming')
+                    ->label('Jen probíhající a budoucí')
+                    ->query(fn (Builder $query) => $query->where('end_date', '>=', today()))
+                    ->default(),
             ])
+            ->defaultSort('start_date')
+            ->recordUrl(fn (Booking $record): string => static::getUrl(static::canEdit($record) ? 'edit' : 'view', ['record' => $record]))
             ->recordActions([
-                // Adds a button to the end of each row to view or edit the specific booking record
+                static::recordPaymentAction()->iconButton(),
+                ViewAction::make()->hidden(fn (Booking $record): bool => static::canEdit($record)),
                 EditAction::make(),
             ])
             ->toolbarActions([
@@ -360,67 +401,78 @@ class BookingResource extends Resource
             ]);
     }
 
-    // CSV export
-    protected static function exportCsv()
+    /** Adds one payment (cash, or a bank without an import) and lets the model and observer do the rest. */
+    public static function recordPaymentAction(): Action
     {
-        $fileName = 'bookings-'.now()->format('Ymd-His').'.csv';
+        return Action::make('recordPayment')
+            ->label('Zapsat platbu')
+            ->icon('heroicon-o-banknotes')
+            ->color('success')
+            ->visible(fn (Booking $record): bool => static::canEdit($record) && $record->remainingPrice() > 0)
+            ->modalDescription(fn (Booking $record): string => 'Zaplaceno '.Czech::money($record->paid_amount).' z '.Czech::money($record->total_price)
+                .($record->remainingDeposit() > 0 ? ', do zálohy chybí '.Czech::money($record->remainingDeposit()) : '')
+                .'. Platby stažené z banky sem znovu nezapisujte.')
+            ->schema([
+                TextInput::make('amount')
+                    ->label('Přijatá částka')
+                    ->integer()->required()->minValue(1)->maxValue(10_000_000)
+                    ->suffix('Kč')
+                    ->default(fn (Booking $record): int => $record->remainingDeposit() ?: $record->remainingPrice()),
+                DatePicker::make('paid_on')
+                    ->label('Datum platby')
+                    ->required()->default(today())->maxDate(today()),
+            ])
+            ->modalSubmitActionLabel('Zapsat')
+            ->action(function (Booking $record, array $data, BookingPayments $payments): void {
+                $booking = $payments->creditManually($record, (int) $data['amount'], Carbon::parse($data['paid_on']));
+                $record->refresh();
 
-        $bookings = Booking::orderBy('start_date')->get();
+                Notification::make()->success()->title('Platba zapsána')
+                    ->body('Zaplaceno '.Czech::money($booking->paid_amount).', stav: '.Booking::STATUS_LABELS[$booking->status].'.')
+                    ->send();
+            });
+    }
 
-        return response()->streamDownload(function () use ($bookings) {
+    protected static function exportCsv(): StreamedResponse
+    {
+        return response()->streamDownload(function (): void {
             $handle = fopen('php://output', 'w');
+            fwrite($handle, "\u{FEFF}"); // lets Excel recognise UTF-8
 
-            fputcsv($handle, [
-                'ID',
-                'Customer Name',
-                'Customer Email',
-                'Start Date',
-                'End Date',
-                'Status',
-                'Graduate Count',
-                'Student Count',
-                'Child Count',
-                'External Count',
-                'Dog Count',
-                'Total Price',
-                'Deposit Amount',
-                'Paid Amount',
-                'Reserve Whole',
-                'Created At',
+            // Text starting with these characters would run as a formula in a spreadsheet.
+            $text = fn (?string $value): string => preg_match('/^[=+\-@\t\r]/', (string) $value) ? "'{$value}" : (string) $value;
+            $write = fn (array $row) => fputcsv($handle, $row, separator: ';', escape: '');
+
+            $write([
+                'ID', 'Jméno', 'E-mail', 'Telefon', 'Příjezd', 'Odjezd', 'Stav', 'Absolventi', 'Studenti', 'Děti', 'Externisté', 'Psi',
+                'Celá chata', 'Cena', 'Záloha', 'Zaplaceno', 'Variabilní symbol', 'Vytvořeno',
             ]);
 
-            foreach ($bookings as $booking) {
-                fputcsv($handle, [
+            foreach (Booking::query()->orderBy('start_date')->cursor() as $booking) {
+                $write([
                     $booking->id,
-                    $booking->customer_name,
-                    $booking->customer_email,
-                    $booking->start_date->format('Y-m-d'),
-                    $booking->end_date->format('Y-m-d'),
-                    $booking->status,
+                    $text($booking->customer_name),
+                    $text($booking->customer_email),
+                    $text($booking->customer_phone),
+                    $booking->start_date->toDateString(),
+                    $booking->end_date->toDateString(),
+                    Booking::STATUS_LABELS[$booking->status] ?? $booking->status,
                     $booking->graduate_count,
                     $booking->student_count,
                     $booking->child_count,
                     $booking->external_count,
                     $booking->dog_count,
+                    $booking->reserve_whole ? 'ano' : 'ne',
                     $booking->total_price,
                     $booking->deposit_amount,
                     $booking->paid_amount,
-                    $booking->reserve_whole ? '1' : '0',
+                    $booking->variable_symbol,
                     $booking->created_at->toDateTimeString(),
                 ]);
             }
 
             fclose($handle);
-        }, $fileName, [
-            'Content-Type' => 'text/csv',
-        ]);
-    }
-
-    public static function getRelations(): array
-    {
-        return [
-            //
-        ];
+        }, 'rezervace-'.now()->format('Ymd-His').'.csv', ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     public static function getPages(): array
@@ -428,6 +480,7 @@ class BookingResource extends Resource
         return [
             'index' => Pages\ListBookings::route('/'),
             'create' => Pages\CreateBooking::route('/create'),
+            'view' => Pages\ViewBooking::route('/{record}'),
             'edit' => Pages\EditBooking::route('/{record}/edit'),
         ];
     }

@@ -17,7 +17,8 @@
                 <li><strong>Přepínač „Odeslat e-mail při uložení/úpravě“:</strong> Pokud je zapnutý a rezervace má
                     e-mail:
                     <ul>
-                        <li>při změně termínu přijde zákazníkovi e-mail se změnou,</li>
+                        <li>při změně termínu, hostů, ceny nebo lhůty přijde zákazníkovi e-mail se změnou,</li>
+                        <li>při zrušení rezervace přijde e-mail o zrušení,</li>
                         <li>při částečné platbě dostane e-mail s informací o doplatku,</li>
                         <li>při zaplacení zálohy dostane potvrzení o přijetí platby.</li>
                     </ul>
@@ -31,7 +32,7 @@
             <hr />
 
             <h2>2. Jak systém hlídá platby</h2>
-            <p>Každý den proběhne kontrola všech nezaplacených rezervací (stav <strong>Nezaplaceno / pending</strong>)
+            <p>Několikrát denně proběhne kontrola všech nezaplacených rezervací (stav <strong>Nezaplaceno / pending</strong>)
                 podle lhůty splatnosti nastavené v Obecném nastavení.</p>
 
             <ul>
@@ -51,13 +52,15 @@
                 <li><strong>Přepínač „Vymáhat automatické termíny plateb“:</strong>
                     <ul>
                         <li>funguje jen pokud je stav <strong>Nezaplaceno</strong> a je vyplněný e-mail,</li>
-                        <li>systém pošle upomínku 3 dny a 1 den před koncem lhůty.</li>
+                        <li>systém pošle upomínku 3 dny a 1 den před koncem lhůty,</li>
+                        <li>každá rezervace má vlastní datum <strong>Záloha splatná do</strong>. Posunutím data hostovi lhůtu prodloužíte.</li>
                     </ul>
                 </li>
                 <li><strong>Automatické zrušení rezervace:</strong>
                     <ul>
-                        <li>pokud lhůta vyprší a stav je stále <strong>Nezaplaceno</strong>,</li>
-                        <li>systém změní stav na <strong>Zrušeno</strong> a pošle zákazníkovi e-mail.</li>
+                        <li>pokud lhůta vyprší a stav je stále <strong>Nezaplaceno</strong>, počká systém ještě do poledne dalšího dne na opožděné platby,</li>
+                        <li>potom změní stav na <strong>Zrušeno</strong> a pošle zákazníkovi e-mail,</li>
+                        <li>pobyty, které už skončily, se nikdy neruší.</li>
                     </ul>
                 </li>
             </ul>
@@ -78,6 +81,7 @@
                     <ul>
                         <li>v administraci může správce v případě potřeby vytvořit překrývající se rezervace
                             (například údržba + host),</li>
+                        <li>systém rezervaci uloží, ale na překrytí upozorní,</li>
                         <li>tento scénář veřejný formulář nikdy neumožní, je jen pro ruční zásahy správce.</li>
                     </ul>
                 </li>
@@ -88,6 +92,7 @@
             <h2>4. Finance a ceny</h2>
             <p>Ceny, které systém navrhuje, vychází z Obecného nastavení. Vždy ale platí hodnota v poli
                 <strong>Celková cena</strong> – ta má přednost.
+                Automatická cena se přepočítá, jen když změníte termín nebo počet hostů. Změna ceníku se stávajících rezervací nedotkne.
             </p>
 
             <ul>
@@ -101,7 +106,9 @@
                 <li><strong>Záloha a „Přijatá částka“:</strong>
                     <ul>
                         <li>výše požadované zálohy se počítá podle procenta v Obecném nastavení,</li>
-                        <li>skutečně přijaté peníze zapisujte do pole <strong>Přijatá částka</strong>,</li>
+                        <li>hotovost a platby bez automatického importu zapisujte tlačítkem <strong>Zapsat platbu</strong>, částka se přičte k už zaplacené,</li>
+                        <li>platby stažené z Fio banky ručně nezapisujte, započítaly by se dvakrát,</li>
+                        <li>platby bez správného variabilního symbolu najdete v části <strong>Přijaté platby</strong>, kde je přiřadíte k rezervaci,</li>
                         <li>jakmile tato částka dosáhne požadovaného minima, stav se automaticky změní na
                             <strong>Záloha zaplacena</strong>.
                         </li>
@@ -123,6 +130,14 @@
                 </li>
             </ul>
 
+        
+            <hr />
+
+            <h2>5. Účet a osobní údaje</h2>
+            <ul>
+                <li>V nabídce vpravo nahoře (<strong>Profil</strong>) si změníte heslo a zapnete dvoufázové přihlášení. Doporučujeme ho všem správcům.</li>
+                <li>Jméno hosta se ve veřejném kalendáři ukáže, jen když s tím host souhlasil. U ručně zadaných rezervací to určuje přepínač <strong>Zobrazit jméno ve veřejném kalendáři</strong>.</li>
+            </ul>
         </div>
 
     </x-filament::card>

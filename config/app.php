@@ -56,6 +56,26 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Trusted Proxies
+    |--------------------------------------------------------------------------
+    |
+    | Comma-separated addresses or subnets of the reverse proxies in front of
+    | the application, or "*" when only the proxy can reach it. Without this,
+    | every visitor appears to have the proxy's IP address.
+    |
+    */
+
+    'trusted_proxies' => match ($proxies = trim((string) env('TRUSTED_PROXIES', ''))) {
+        '' => [],
+        '*' => '*',
+        default => array_map('trim', explode(',', $proxies)),
+    },
+
+    // Where the health page looks for database dumps (compose.yaml mounts them read-only)
+    'backup_path' => env('BACKUP_PATH', storage_path('app/private/backups')),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

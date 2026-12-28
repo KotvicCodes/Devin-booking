@@ -3,9 +3,9 @@
 namespace App\Livewire;
 
 use App\Models\Booking;
+use App\Services\Availability;
 use App\Settings\GeneralSettings;
 use Carbon\Carbon;
-use Carbon\CarbonPeriod;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Component;
@@ -56,15 +56,15 @@ class BookingForm extends Component
         return [
             'start_date' => ['required', 'date', 'after_or_equal:today', 'before_or_equal:+1 year +2 days'],
             'end_date' => ['required', 'date', 'after:start_date', 'before_or_equal:+1 year +1 month +2 days'],
-            'graduate_count' => ['required', 'integer', 'min:0'],
-            'student_count' => ['required', 'integer', 'min:0'],
-            'child_count' => ['required', 'integer', 'min:0'],
-            'external_count' => ['required', 'integer', 'min:0'],
-            'dog_count' => ['required', 'integer', 'min:0'],
+            'graduate_count' => ['required', 'integer', 'min:0', 'max:500'],
+            'student_count' => ['required', 'integer', 'min:0', 'max:500'],
+            'child_count' => ['required', 'integer', 'min:0', 'max:500'],
+            'external_count' => ['required', 'integer', 'min:0', 'max:500'],
+            'dog_count' => ['required', 'integer', 'min:0', 'max:20'],
             'customer_name' => ['required', 'string', 'max:255'],
             'customer_email' => ['required', 'email', 'max:255'],
-            'customer_phone' => ['nullable', 'string', 'max:255'],
-            'customer_notes' => ['nullable', 'string'],
+            'customer_phone' => ['nullable', 'string', 'max:50'],
+            'customer_notes' => ['nullable', 'string', 'max:2000'],
             'consent_acknowledgement' => ['accepted'],
             'consent_privacy' => ['accepted'],
             'consent_house_rules' => ['accepted'],
@@ -104,12 +104,11 @@ class BookingForm extends Component
             'customer_email.email' => 'Zadejte prosím e-mail v platném formátu.',
             'customer_name.required' => 'Vyplnění jména je povinné.',
             'customer_email.required' => 'Vyplnění e-mailu je povinné.',
-            'consent.accepted' => 'Pro odeslání musíte souhlasit s podmínkami.',
             'start_date.after_or_equal' => 'Datum příjezdu nesmí být v minulosti.',
         ];
     }
 
-    public function submitReservation(GeneralSettings $settings)
+    public function submitReservation(Availability $availability)
     {
         $this->resetErrorBag('throttle');
 
@@ -147,8 +146,8 @@ class BookingForm extends Component
             RateLimiter::hit($emailKey, 30 * 60);
         }
 
-        $start = Carbon::parse($this->start_date);
-        $end = Carbon::parse($this->end_date);
+        $start = Carbon::parse($this->start_date)->startOfDay();
+        $end = Carbon::parse($this->end_date)->startOfDay();
 
         $totalRequestedGuests = $this->graduate_count + $this->student_count + $this->child_count + $this->external_count;
 
@@ -167,44 +166,17 @@ class BookingForm extends Component
         }
 
         try {
-            DB::transaction(function () use ($start, $end, $settings, $totalRequestedGuests) {
-                // Re-check availability while holding the lock.
-                $overlappingBookings = Booking::whereIn('status', ['pending', 'deposit_paid'])
-                    ->where(function ($query) use ($start, $end) {
-                        $query->where('start_date', '<', $end)
-                            ->where('end_date', '>', $start);
-                    })->get();
+            // Checked while holding the lock, because someone else may have booked in the meantime.
+            if ($conflict = $availability->conflict($start, $end, $totalRequestedGuests)) {
+                $this->addError('start_date', $conflict);
+                $this->dispatch('availability-changed');
 
-                $period = CarbonPeriod::create($start, $end->copy()->subDay());
+                return;
+            }
 
-                // Verify capacity on a night-by-night basis
-                foreach ($period as $date) {
-                    $reservedForNight = 0;
-
-                    foreach ($overlappingBookings as $booking) {
-                        if ($date->between($booking->start_date, $booking->end_date->copy()->subDay())) {
-
-                            // If a colliding booking blocks the entire cabin, abort immediately
-                            if ($booking->reserve_whole) {
-                                $this->addError('start_date', 'Zvolený termín koliduje s rezervací celé chaty.');
-                                return;
-                            }
-
-                            $reservedForNight += ($booking->graduate_count + $booking->student_count + $booking->child_count + $booking->external_count);
-                        }
-                    }
-
-                    // Ensure the cumulative guest count does not exceed the cabin's hard limit
-                    if (($reservedForNight + $totalRequestedGuests) > $settings->bed_capacity) {
-                        $this->addError('start_date', 'Pro zvolený termín již nezbývá dostatek volných lůžek.');
-                        return;
-                    }
-                }
-
-                // Construct a new Eloquent model instance using sanitized validated data
-                // Price is calculated in the model
-                $booking = new Booking();
-                $data = $this->only([
+            // The model calculates the price, the deposit and the payment deadline.
+            $booking = Booking::create([
+                ...$this->only([
                     'graduate_count',
                     'student_count',
                     'child_count',
@@ -214,32 +186,23 @@ class BookingForm extends Component
                     'customer_email',
                     'customer_phone',
                     'customer_notes',
-                ]);
-
-                $data['start_date'] = $start->toDateString();
-                $data['end_date'] = $end->toDateString();
-                $data['send_confirmation_email'] = true;
-                $data['enforce_payment_deadline'] = true;
-
-                $booking->fill($data);
-
-                $booking->save();
-            });
+                ]),
+                'start_date' => $start,
+                'end_date' => $end,
+                'show_name_publicly' => true, // part of the consent above
+                'consented_at' => now(),
+            ]);
         } finally {
             DB::statement("SELECT RELEASE_LOCK('booking_availability_lock')");
         }
 
-        if ($this->getErrorBag()->isNotEmpty()) {
-            return;
-        }
+        session()->flash('booking_created', true);
 
-        session()->flash('success', 'Rezervace byla úspěšně odeslána.');
-
-        return redirect()->to('/');
+        return redirect()->to($booking->statusUrl());
     }
 
     public function render()
     {
-        return view('livewire.booking-form');
+        return view('livewire.booking-form', ['settings' => app(GeneralSettings::class)]);
     }
 }

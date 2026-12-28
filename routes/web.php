@@ -4,11 +4,17 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
 use App\Http\Controllers\Api\AvailabilityController;
+use App\Http\Controllers\BookingStatusController;
 
 
 Route::get('/', function () {
     return view('booking');
 })->name('home');
+
+// The link is signed without the host name, so it also works behind the reverse proxy.
+Route::get('/rezervace/{booking}', BookingStatusController::class)
+    ->middleware(['signed:relative', 'throttle:60,1'])
+    ->name('booking.status');
 
 // Availability api
 Route::get('/api/availability', [AvailabilityController::class, 'index'])

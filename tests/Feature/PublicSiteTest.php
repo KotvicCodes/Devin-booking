@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\Booking;
+use App\Settings\GeneralSettings;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
 class PublicSiteTest extends TestCase
@@ -34,10 +37,63 @@ class PublicSiteTest extends TestCase
 
         $response->assertJsonStructure([
             'cabin_rules' => ['bed_capacity', 'prices' => ['graduate', 'student', 'child', 'external', 'dog', 'wood'], 'deposit_percentage', 'pending_window'],
-            'bookings' => [['id', 'start_date', 'end_date', 'reserved_beds', 'reserve_whole', 'status']],
+            'bookings' => [['customer_name', 'start_date', 'end_date', 'reserved_beds', 'reserve_whole', 'status']],
         ]);
-        $this->assertSame([$active->id], array_column($response->json('bookings'), 'id'));
+        $this->assertSame([$active->start_date->toDateString()], array_column($response->json('bookings'), 'start_date'));
         $this->assertArrayNotHasKey('bank_account_number', $response->json('cabin_rules'));
+    }
+
+    public function test_public_api_shows_a_name_only_with_consent_and_nothing_else_personal(): void
+    {
+        $dates = ['start_date' => today()->addDays(10), 'end_date' => today()->addDays(12)];
+        $this->makeBooking($dates + ['customer_name' => 'Souhlas Udělen', 'show_name_publicly' => true]);
+        $this->makeBooking($dates + ['customer_name' => 'Bez Souhlasu', 'customer_phone' => '777123456', 'customer_notes' => 'soukromé']);
+
+        $response = $this->getJson('/api/availability')->assertOk();
+
+        $this->assertSame(['Souhlas Udělen', null], array_column($response->json('bookings'), 'customer_name'));
+        foreach (['Bez Souhlasu', 'guest@example.com', '777123456', 'soukrom'] as $private) {
+            $this->assertStringNotContainsString($private, json_encode($response->json(), JSON_UNESCAPED_UNICODE));
+        }
+    }
+
+    public function test_status_page_needs_the_signed_link_and_shows_no_contact_details(): void
+    {
+        app(GeneralSettings::class)->fill(['bank_account_number' => '19-2000145399', 'bank_code' => '0800'])->save();
+        $booking = $this->makeBooking(['start_date' => today()->addDays(10), 'end_date' => today()->addDays(12)]);
+        $other = $this->makeBooking(['start_date' => today()->addDays(10), 'end_date' => today()->addDays(12)]);
+
+        $this->get("/rezervace/{$booking->id}")->assertForbidden();
+        $this->get(str_replace("/rezervace/{$booking->id}", "/rezervace/{$other->id}", $booking->statusUrl()))->assertForbidden();
+
+        $this->get($booking->statusUrl())->assertOk()
+            ->assertSee(['19-2000145399/0800', $booking->variable_symbol, 'data:image/png;base64,'], false)
+            ->assertDontSee(['Test Guest', 'guest@example.com'])
+            ->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+            ->assertHeader('Referrer-Policy', 'no-referrer');
+
+        $url = $booking->statusUrl();
+        $this->travelTo($booking->end_date->copy()->addDays(3));
+        $this->get($url)->assertForbidden();
+    }
+
+    public function test_pages_refuse_third_party_content(): void
+    {
+        $response = $this->get('/')->assertOk()->assertHeader('X-Frame-Options', 'DENY');
+
+        $this->assertStringContainsString("default-src 'self'", $response->headers->get('Content-Security-Policy'));
+        $this->assertDoesNotMatchRegularExpression('#(?:src|href)="https?://(?!localhost)#', $response->getContent());
+    }
+
+    public function test_client_address_comes_from_a_trusted_proxy_only(): void
+    {
+        Route::get('/_ip', fn () => request()->ip());
+
+        TrustProxies::at([]);
+        $this->get('/_ip', ['X-Forwarded-For' => '203.0.113.9'])->assertContent('127.0.0.1');
+        TrustProxies::at('*');
+        $this->get('/_ip', ['X-Forwarded-For' => '203.0.113.9'])->assertContent('203.0.113.9');
+        TrustProxies::at([]);
     }
 
     private function makeBooking(array $attributes, string $status = 'pending'): Booking

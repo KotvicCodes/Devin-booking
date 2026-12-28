@@ -1,11 +1,195 @@
 @import 'tailwindcss';
+@import 'flatpickr/dist/flatpickr.css';
 
-@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../storage/framework/views/*.php';
-@source '../**/*.blade.php';
-@source '../**/*.js';
+@source '../views';
+@source '../js';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-sans: ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+    --color-brand: #1C64F2;
+    --color-brand-strong: #1A56DB;
+    --color-brand-medium: #3F83F8;
+    --color-brand-soft: #E1EFFE;
+    --color-fg-brand: #1C64F2;
+    --color-heading: #111827;
+    --color-body: #4B5563;
+    --color-neutral-secondary-medium: #F9FAFB;
+    --color-default-medium: #D1D5DB;
+    --color-success-soft: #F0FDF4;
+    --color-success-subtle: #86EFAC;
+    --color-fg-success-strong: #15803D;
+    --color-danger-soft: #FEF2F2;
+    --color-danger-subtle: #FCA5A5;
+    --color-danger: #EF4444;
+    --color-fg-danger-strong: #B91C1C;
+
+    --radius-base: 0.5rem;
+}
+
+[x-cloak] {
+    display: none !important;
+}
+
+/* Calendar */
+.fc {
+    font-family: inherit;
+    color: #111827;
+}
+
+.fc .fc-button-primary {
+    background-color: #F9FAFB !important;
+    border-color: #D1D5DB !important;
+    color: #111827 !important;
+    text-transform: capitalize;
+    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    border-radius: 0.5rem;
+    font-weight: 500;
+    transition: all 0.2s ease-in-out;
+}
+
+.fc .fc-button-primary:hover {
+    background-color: #F3F4F6 !important;
+}
+
+.fc .fc-button-primary:not(:disabled):active,
+.fc .fc-button-primary:not(:disabled).fc-button-active {
+    background-color: #E5E7EB !important;
+    border-color: #D1D5DB !important;
+    box-shadow: none !important;
+}
+
+.fc-theme-standard th {
+    border-color: #E5E7EB;
+    padding: 0.5rem 0;
+    font-weight: 500;
+    color: #6B7280;
+}
+
+.fc-theme-standard td,
+.fc-theme-standard th,
+.fc-theme-standard .fc-scrollgrid {
+    border-color: #E5E7EB;
+}
+
+.fc .fc-toolbar-title {
+    font-size: 1.25rem !important;
+    font-weight: 600;
+    color: #111827;
+}
+
+@media (prefers-color-scheme: dark) {
+
+    /* FullCalendar Dark Mode overrides */
+    .fc {
+        color: #F9FAFB;
+        --fc-border-color: #374151;
+        --fc-page-bg-color: #1F2937;
+        --fc-neutral-bg-color: #374151;
+        --fc-today-bg-color: rgba(55, 65, 81, 0.5);
+    }
+
+    .fc a,
+    .fc .fc-col-header-cell-cushion,
+    .fc .fc-daygrid-day-number {
+        color: #F9FAFB !important;
+        text-decoration: none;
+    }
+
+    .fc .fc-button-primary {
+        background-color: #374151 !important;
+        border-color: #4B5563 !important;
+        color: #F9FAFB !important;
+    }
+
+    .fc .fc-button-primary:hover {
+        background-color: #4B5563 !important;
+    }
+
+    .fc .fc-button-primary:not(:disabled):active,
+    .fc .fc-button-primary:not(:disabled).fc-button-active {
+        background-color: #1F2937 !important;
+        border-color: #4B5563 !important;
+    }
+
+    .fc-theme-standard th {
+        border-color: #374151;
+        color: #9CA3AF;
+    }
+
+    .fc-theme-standard td,
+    .fc-theme-standard th,
+    .fc-theme-standard .fc-scrollgrid {
+        border-color: #374151;
+    }
+
+    .fc .fc-toolbar-title {
+        color: #F9FAFB;
+    }
+
+    .fc-day-today {
+        background-color: rgba(55, 65, 81, 0.5) !important;
+    }
+
+    .fc-day-other .fc-daygrid-day-top {
+        opacity: 0.3;
+    }
+}
+
+/* Date picker: occupied nights */
+.flatpickr-day.day-full:not(.selected, .startRange, .endRange, .inRange) {
+    color: #B91C1C;
+    text-decoration: line-through;
+}
+
+.flatpickr-day.day-partly-free::after {
+    content: '';
+    position: absolute;
+    bottom: 5px;
+    left: 50%;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: #D97706;
+    transform: translateX(-50%);
+}
+
+@media (prefers-color-scheme: dark) {
+    .flatpickr-calendar,
+    .flatpickr-months .flatpickr-month,
+    .flatpickr-current-month .flatpickr-monthDropdown-months,
+    span.flatpickr-weekday,
+    .flatpickr-weekdays {
+        background: #1F2937;
+        color: #F9FAFB;
+        fill: #F9FAFB;
+    }
+
+    .flatpickr-calendar {
+        box-shadow: 0 0 0 1px #4B5563, 0 3px 13px rgba(0, 0, 0, 0.4);
+    }
+
+    .flatpickr-months .flatpickr-prev-month,
+    .flatpickr-months .flatpickr-next-month,
+    .flatpickr-day {
+        color: #F9FAFB;
+        fill: #F9FAFB;
+    }
+
+    .flatpickr-day.flatpickr-disabled,
+    .flatpickr-day.prevMonthDay,
+    .flatpickr-day.nextMonthDay {
+        color: #6B7280;
+    }
+
+    .flatpickr-day.inRange,
+    .flatpickr-day:hover {
+        background: #374151;
+        border-color: #374151;
+        box-shadow: -5px 0 0 #374151, 5px 0 0 #374151;
+    }
+
+    .flatpickr-day.day-full:not(.selected, .startRange, .endRange, .inRange) {
+        color: #F87171;
+    }
 }

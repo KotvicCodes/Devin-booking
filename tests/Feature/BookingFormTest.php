@@ -29,9 +29,11 @@ class BookingFormTest extends TestCase
     {
         $this->submit(['graduate_count' => 2, 'dog_count' => 1])
             ->assertHasNoErrors()
-            ->assertRedirect('/');
+            ->assertRedirect(Booking::sole()->statusUrl());
 
         $booking = Booking::sole();
+        $this->assertTrue($booking->show_name_publicly);
+        $this->assertNotNull($booking->consented_at);
 
         $this->assertSame('pending', $booking->status);
         // (2 × 100 + 1 × 50 + 3000 wood) × 2 nights
@@ -78,6 +80,44 @@ class BookingFormTest extends TestCase
         $this->submit(['graduate_count' => 1])->assertHasErrors('start_date');
 
         $this->assertSame(1, Booking::count());
+    }
+
+    public function test_a_stay_may_start_on_the_day_another_one_ends(): void
+    {
+        $this->existingBooking(['graduate_count' => 1, 'reserve_whole' => true]);
+
+        $this->submit(['start_date' => today()->addDays(32)->toDateString(), 'end_date' => today()->addDays(33)->toDateString()])->assertHasNoErrors();
+        $this->submit(['start_date' => today()->addDays(29)->toDateString(), 'end_date' => today()->addDays(30)->toDateString()])->assertHasNoErrors();
+    }
+
+    public function test_capacity_is_checked_for_every_night(): void
+    {
+        app(GeneralSettings::class)->fill(['bed_capacity' => 10])->save();
+        $this->existingBooking(['graduate_count' => 6]);
+        $this->existingBooking(['graduate_count' => 6, 'start_date' => today()->addDays(32), 'end_date' => today()->addDays(34)]);
+
+        // The two bookings follow each other, so 4 beds are free every night.
+        $stay = ['start_date' => today()->addDays(30)->toDateString(), 'end_date' => today()->addDays(34)->toDateString()];
+        $this->submit($stay + ['graduate_count' => 5])->assertHasErrors('start_date');
+        $this->submit($stay + ['graduate_count' => 4])->assertHasNoErrors();
+    }
+
+    public function test_cancelled_bookings_free_their_beds(): void
+    {
+        $this->existingBooking(['reserve_whole' => true, 'graduate_count' => 1, 'status' => 'cancelled']);
+
+        $this->submit()->assertHasNoErrors();
+    }
+
+    public function test_absurd_input_is_a_validation_error_and_not_a_crash(): void
+    {
+        $this->submit(['graduate_count' => 2147483647])->assertHasErrors('graduate_count');
+        $this->submit(['dog_count' => -5])->assertHasErrors('dog_count');
+        $this->submit(['customer_notes' => str_repeat('x', 100000)])->assertHasErrors('customer_notes');
+        $this->submit(['start_date' => today()->subDay()->toDateString()])->assertHasErrors('start_date');
+        $this->submit(['end_date' => today()->addDays(30)->toDateString()])->assertHasErrors('end_date');
+
+        $this->assertSame(0, Booking::count());
     }
 
     private function submit(array $overrides = [])

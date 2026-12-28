@@ -120,6 +120,15 @@ class BookingFormTest extends TestCase
         $this->assertSame(0, Booking::count());
     }
 
+    public function test_mistyped_email_is_caught_because_payment_details_go_there(): void
+    {
+        foreach (['jana@seznam', 'jana.seznam.cz', 'jana@seznam,cz', 'jana@@seznam.cz'] as $email) {
+            $this->submit(['customer_email' => $email])->assertHasErrors('customer_email');
+        }
+
+        $this->submit(['customer_email' => 'jana.novakova+chata@seznam.cz'])->assertHasNoErrors();
+    }
+
     private function submit(array $overrides = [])
     {
         $fields = $overrides + [

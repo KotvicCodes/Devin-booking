@@ -72,7 +72,7 @@ class BookingForm extends Component
             'external_count' => ['required', 'integer', 'min:0', 'max:500'],
             'dog_count' => ['required', 'integer', 'min:0', 'max:20'],
             'customer_name' => ['required', 'string', 'max:255'],
-            'customer_email' => ['required', 'email', 'max:255'],
+            'customer_email' => ['required', 'email:filter', 'max:255'],
             'customer_phone' => ['nullable', 'string', 'max:50'],
             'customer_notes' => ['nullable', 'string', 'max:2000'],
             'consent_acknowledgement' => ['accepted'],

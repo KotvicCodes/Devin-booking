@@ -163,6 +163,7 @@ class GeneralSettings extends SettingsPage
                             ->label('Kontaktní e-mail')
                             ->helperText('Sem chodí i odpovědi hostů na automatické e-maily.')
                             ->email()
+                            ->rule('email:filter')
                             ->maxLength(255)
                             ->dehydrateStateUsing(fn (?string $state): string => (string) $state)
                             ->disabled($readOnly),

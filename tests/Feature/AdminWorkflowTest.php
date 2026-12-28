@@ -193,6 +193,15 @@ class AdminWorkflowTest extends TestCase
         }
     }
 
+    public function test_mistyped_guest_email_is_a_form_error(): void
+    {
+        $this->actingAs($this->superAdmin());
+
+        Livewire::test(EditBooking::class, ['record' => $this->booking()->id])
+            ->fillForm(['customer_email' => 'jana@seznam'])->call('save')->assertHasFormErrors(['customer_email'])
+            ->fillForm(['customer_email' => 'jana@seznam.cz'])->call('save')->assertHasNoFormErrors();
+    }
+
     private function superAdmin(): User
     {
         return User::factory()->create(['is_super_admin' => true]);

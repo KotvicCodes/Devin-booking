@@ -183,6 +183,16 @@ class AdminWorkflowTest extends TestCase
         $this->assertSame([true, false], [$super->fresh()->is_super_admin, $other->fresh()->is_super_admin]);
     }
 
+    public function test_permission_to_edit_bookings_is_enough_to_work_with_them(): void
+    {
+        $booking = $this->booking();
+        $this->actingAs(User::factory()->create(['can_edit_bookings' => true]));
+
+        foreach (['/admin/bookings', '/admin/bookings/create', "/admin/bookings/{$booking->id}/edit", '/admin/calendar'] as $url) {
+            $this->get($url)->assertOk();
+        }
+    }
+
     private function superAdmin(): User
     {
         return User::factory()->create(['is_super_admin' => true]);

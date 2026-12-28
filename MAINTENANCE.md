@@ -1,108 +1,41 @@
-## Maintenance guide
+# Maintenance
 
-This document describes the minimal routine tasks to keep the production server and application healthy. It assumes you followed `DEPLOY.md` for the initial setup.
+The app watches itself. Every morning at 9:00 it e-mails `ADMIN_CRASH_EMAILS` when a backup is
+missing, the scheduler or the e-mail queue is stuck, or a setting is incomplete. The same
+information is in the administration under **Zdraví systému**. Run it by hand with
+`docker compose exec app php artisan app:check-health`.
 
-### 1. Regular checks (monthly or when notified)
+It cannot report that the whole server is down. A free uptime service that checks
+`https://your-domain/health` covers that.
 
-- **Containers running**
-  - From `/srv/devin-booking`:
-    ```bash
-    docker compose ps
-    ```
-  - Confirm `app`, `queue`, `scheduler`, `db`, `backup`, and `caddy` are `running` / `Up`.
+## Every month
 
-- **Health endpoint**
-  - In a browser or via curl:
-    ```bash
-    curl -f https://your-domain.example/health
-    ```
-  - Should return `{"status":"ok"}` with HTTP 200.
+- `docker compose ps`: everything is `Up`, `app` and `db` are `healthy`.
+- `df -h`: at least 20 % of the disk is free.
+- Copy the latest backup off the server.
+- Install updates: `git pull`, then `docker compose pull caddy` and `docker compose up -d --build --wait`.
 
-- **Disk space**
-  - Check free space:
-    ```bash
-    df -h
-    ```
-  - If any partition is above ~80%, consider cleaning old logs or copying/deleting old backups.
+## Twice a year
 
-- **Backups**
-  - List backups:
-    ```bash
-    cd /srv/devin-booking
-    ls backups
-    ```
-  - You should see recent `backup-YYYY-MM-DD-HHMMSS.sql.gz` files.
-  - Occasionally copy a backup off the server:
-    ```bash
-    scp youruser@server:/srv/devin-booking/backups/backup-YYYY-MM-DD-*.sql.gz .
-    ```
+- Restore a backup on another computer (see `DEPLOY.md`) and check that the bookings are there.
+- Delete accounts of administrators who no longer need them.
+- Delete old bookings you no longer need to keep. They contain personal data.
 
-### 2. Updating the application (when you push new code)
+## When something is wrong
 
-1. SSH into the server:
+| Problem | What to do |
+|---|---|
+| The site is down | `docker compose ps`, then `docker compose logs app --tail=100` and `docker compose restart app` |
+| No HTTPS | `docker compose logs caddy --tail=100`. The domain must point to the server and ports 80 and 443 must be open. |
+| Guests get no e-mails | `docker compose logs queue --tail=100`. After fixing the SMTP settings, run `docker compose exec app php artisan queue:retry all`. |
+| No reminders or bank payments | `docker compose logs scheduler --tail=100`, then the `bookings` log below |
+| A payment is missing | **Přijaté platby** in the administration, then `docker compose exec app php artisan bookings:process-fio-payments --dry-run` |
 
-   ```bash
-   ssh youruser@your-server
-   cd /srv/devin-booking
-   ```
+Detailed logs are in the `storage/logs` directory of the app container: `laravel-*.log` for errors
+and `bookings-*.log` for payments and cancellations (kept for 90 days).
 
-2. Pull latest code and rebuild:
+## Never on production
 
-   ```bash
-   git pull origin main          # or your branch
-   docker compose build
-   docker compose up -d
-   ```
-
-3. Run database migrations:
-
-   ```bash
-   docker compose exec app php artisan migrate --force
-   ```
-
-4. Quick sanity check:
-   - Visit `https://your-domain.example`.
-   - Hit `https://your-domain.example/health`.
-
-### 3. When something is wrong
-
-See also the "Operations Guide for Future Admins" section in `README.md`.
-
-- **Site down / 5xx errors**
-  - Check containers:
-    ```bash
-    cd /srv/devin-booking
-    docker compose ps
-    ```
-  - Restart the app:
-    ```bash
-    docker compose restart app
-    ```
-  - Check logs:
-    ```bash
-    docker compose logs app --tail=200
-    ```
-
-- **Emails or background tasks not running**
-  - Check `queue` and `scheduler`:
-    ```bash
-    docker compose ps
-    docker compose logs queue --tail=200
-    docker compose logs scheduler --tail=200
-    ```
-
-- **Suspected data issue**
-  - Do **not** run destructive commands (`migrate:fresh`, `db:wipe`, manual `DROP TABLE`) on production.
-  - Consider testing a restore of a recent backup in a separate test environment first.
-
-### 4. Things that should rarely or never change
-
-- **Production `.env`**
-  - Keep it only on the server.
-  - Only change values when you understand the impact (e.g. DB host, mail, URLs).
-
-- **Docker volumes**
-  - Do not run `docker compose down -v` or `docker volume rm` on `db-data` or `storage-data` in production unless you intentionally want to wipe all data and have verified backups.
-
-By following this guide plus `DEPLOY.md`, the system should require minimal manual attention and still remain recoverable if something goes wrong.
-
+- `docker compose down -v` or `docker volume rm`: deletes the database.
+- `php artisan migrate:fresh` or `db:wipe`: deletes the database.
+- `docker compose -f compose.dev.yaml ...`: that is the development stack.

@@ -1,207 +1,52 @@
-# Děvín Booking — Security, Deployment & Maintainability Assessment
+# Děvín Booking: Security, Deployment and Maintainability
 
-## Context
+`devin-booking` is a Laravel 13 + FilamentPHP 5 cabin-rental booking system. It exposes a public
+booking form (Livewire) with live availability, an admin panel, automatic deposit and reminder
+handling, and Fio payment import. It runs as a Docker Compose stack (`app`, `queue`, `scheduler`,
+`db`, `backup`, `caddy`) with Caddy terminating TLS in front of an nginx + php-fpm container.
 
-`devin-booking` is a Laravel 13 + FilamentPHP 5 cabin-rental booking system. It exposes a
-public booking form (Livewire) with live availability, an admin panel, automatic
-deposit/reminder handling, and Fio Bank payment import. It runs as a Docker Compose stack
-(`app`, `queue`, `scheduler`, `db`, `backup`, `meilisearch`, `caddy`) with Caddy terminating
-TLS in front of an nginx + php-fpm container.
+## Open
 
-This document reviews the app across **security, deployment, and ease of maintenance**.
-Findings are prioritized by impact; each references the relevant file. Infra-level
-recommendations are included since the highest-value fixes live there.
+### Decisions for the owner
+- **Payments after the move to ČSOB.** The Fio import stops being useful once the account moves.
+  The Comgate plan is in the appendix below and needs a merchant account with test credentials.
+  Until then, payments can be written down by hand.
+- **How long guest data is kept.** Nothing deletes old bookings. Once a period is decided, a
+  scheduled command can remove or anonymise them.
+- **Consent to publish the name.** The form requires it together with the consent to process
+  personal data. Consent that cannot be refused is weak under GDPR, so a separate optional checkbox
+  is safer. The calendar already shows "Obsazeno" for bookings without it.
+- **Offsite backups (#15).** Backups are checked, private and restored in CI, but they stay on the
+  same server. They need an account at some storage provider and a key for encryption.
 
----
+### Technical
+- **MySQL 8.0** gets no more updates since April 2026. Move to 8.4 LTS with a backup at hand,
+  because the data files cannot go back to 8.0.
+- **Uptime monitoring.** The app reports its own problems, but not that the server is down. Point
+  an external service at `/health`.
+- **CSP** still allows inline scripts, which Livewire and Filament need.
 
-## P0 — Fix before/at next deploy
+## Resolved findings
 
-### 0. Automatic Fio payment import has never run
-Found while adding the test stack (November 2026). Fix all three issues together, with tests;
-fixing only (a) would make production consume payments without recording them:
-- **(a) Syntax error:** `app/Console/Commands/ProcessFioBankPayments.php:170,185` interpolate
-  `{$amount - $oldAmount}` in a string, which is a PHP parse error (`php -l` fails). Laravel's command
-  discovery silently skips the file, so `bookings:process-fio-payments` is not registered and
-  the 10-minute schedule fails on every run. It has been like this since the initial commit.
-- **(b) Wrong response shape:** the command reads `$data['transactionList']`, but Fio returns
-  `{"accountStatement":{"info":…,"transactionList":{"transaction":[…]}}}` (bundled Fio PDF,
-  JSON example). Once (a) is fixed, every run would see zero transactions while the `/last/`
-  call still advances Fio's server-side checkpoint ("zarážka"), so the payments would be lost.
-  `bookings:test-fio-api` (DEPLOY.md) also calls `/last/` and moves that checkpoint.
-- **(c) Amounts treated as cumulative:** `column1` ("Objem") is the amount of the individual
-  transaction, not a running total per variable symbol. Partial payments must be added to
-  `paid_amount`, not replace it.
+| # | Finding | How it is solved |
+|---|---|---|
+| 0 | The Fio import never ran | Rewritten (`FioPaymentImporter`) with tests for the real response format. It asks for a date range instead of moving the bank's checkpoint, adds partial payments up, and credits each transaction once. |
+| 1 | The Fio token was logged | Only the operation name and status are logged. A test checks that failures never reveal the token. **If the old version ever ran with a token, replace the token.** |
+| 2 | Proxies were not trusted | `TRUSTED_PROXIES=*` in `.env.example`, because only Caddy can reach the app |
+| 3 | HTTPS was not enforced | CI checks that pages link only to HTTPS and cookies are secure; HSTS in Caddy |
+| 4 | Volumes kept old code | No `vendor` volume. Compiled templates are outside the storage volume. |
+| 5 | No security headers | `SecurityHeaders` middleware with a CSP; no third-party scripts, styles or fonts |
+| 6 | Admin login protection | Filament limits login attempts; optional two-factor login; passwords have at least 12 characters |
+| 7 | Manual deployment steps | The app container migrates and builds caches on start |
+| 8 | No OPcache | Configured in `deploy/php.ini` |
+| 9 | Ignored reservations | Only limits are left, which Compose applies |
+| 10 | No health check | The app has one, and the other services wait for it |
+| 11 | No tests | Prices, deposits, capacity, payments, reminders, e-mails, admin forms and upgrades are covered |
+| 12 | No CI | `.github/workflows/ci.yml`, including a start of both stacks and a restore of a backup |
+| 13 | Stray files | Removed. `.env.example` replaced `.env.deploy`. The Fio PDF stays as documentation, outside the image. |
+| 14 | Image contents | Multi-stage build without build tools, non-root processes, no `.env` files |
 
-### 1. Fio Bank API token is logged in plaintext
-`app/Services/FioBankApiClient.php:31-33,73` builds the request URL with the secret token
-embedded in the path (`/last/{token}/transactions.json`) — this is how Fio's API works — but
-then logs the **full URL** via `Log::channel('bookings')->info("...: {$url}")`. The bank token
-that can read all account transactions ends up in `storage/logs` and in any log aggregation.
-- **Fix:** log the endpoint name only, never the interpolated URL. Redact the token
-  (e.g. log `/last/***/transactions.json`). Audit the `bookings` log channel and rotate the
-  Fio token if these logs have left the server.
-
-### 2. Reverse-proxy trust is disabled → broken client IP + HTTPS detection
-`.env.deploy:76` ships `TRUSTED_PROXIES=` (empty), and `bootstrap/app.php:19-30` only trusts
-proxies when the var is non-empty. Behind Caddy (`compose.yaml:184`, `Caddyfile:6`
-`reverse_proxy app:80`), this means:
-- **All requests appear to come from Caddy's container IP.** Every IP-based rate limit
-  collapses to a single bucket — `BookingForm` (`app/Livewire/BookingForm.php:116,124`) and the
-  availability limiter (`AppServiceProvider.php:39-41`) throttle *all users together* or not at
-  all. Spam protection is effectively defeated.
-- Laravel can't see the original `https` scheme, so generated URLs and the `Secure` cookie
-  flag are unreliable.
-- **Fix:** set `TRUSTED_PROXIES` to Caddy's network (the compose network is trusted; `*` is
-  acceptable here because nothing but Caddy can reach `app:80`, but scoping to the Docker subnet
-  is cleaner). Document this in `DEPLOY.md`.
-
-### 3. HTTPS is not enforced at the app layer
-`app/Providers/AppServiceProvider.php:32-35` has `URL::forceScheme('https')` **commented out**.
-Combined with #2, absolute URLs (emails with payment links, password flows) can be generated as
-`http`. Caddy redirects browsers, but server-generated links and cookie security shouldn't
-depend on that.
-- **Fix:** force HTTPS in production (uncomment, guarded by `APP_ENV`), *after* trusted proxies
-  are set so scheme detection is correct.
-
-### 4. Named `vendor` / `storage` volumes ship stale code on redeploy
-`compose.yaml:16-17,49-51,80-82` mount named volumes `vendor-data:/var/www/html/vendor` and
-`storage-data:/var/www/html/storage` over paths that are **baked into the image** at build time
-(`Dockerfile:32` runs `composer install`; `npm run build` writes to `public/build`, not
-storage). Docker seeds a named volume from the image only on **first creation** — after that the
-volume persists. So rebuilding the image with new dependencies and running `up` will keep the
-**old `vendor/`**, silently running stale/incompatible code against new application source.
-- **Fix:** don't volume-mount `vendor` at all (it belongs to the immutable image). For
-  `storage`, mount only the sub-paths that must persist (`storage/app`, `storage/logs`) rather
-  than the whole tree, or make redeploys explicitly refresh it. Add this pitfall to `DEPLOY.md`.
-
----
-
-## P1 — Important, do soon
-
-### 5. No HTTP security headers
-Neither `Caddyfile` nor `deploy/nginx.conf` sets `Strict-Transport-Security`, `X-Content-Type-Options`,
-`X-Frame-Options`/`frame-ancestors`, `Referrer-Policy`, or a CSP. Caddy is the natural place.
-- **Fix:** add a `header` block in the `Caddyfile` (HSTS with `preload`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy`, `X-Frame-Options: SAMEORIGIN`). Introduce a CSP in report-only mode first
-  because Filament/Livewire/Vite need allowances.
-
-### 6. No brute-force protection on the admin login
-The Filament panel (`app/Providers/Filament/AdminPanelProvider.php:29 path('admin')`,
-`->login()`) has no login throttle; the public booking form is carefully rate-limited but the
-privileged entry point is not.
-- **Fix:** add a `throttle` middleware to the panel (or Filament's login throttling) keyed by IP
-  + email; consider moving the panel off the default `/admin` path.
-
-### 7. Deployment relies on manual, ordered, error-prone steps
-`docker-entrypoint.sh` starts supervisord but never runs `migrate`, `config:cache`,
-`route:cache`, `view:cache`, `filament:optimize`, or `storage:link`. `DEPLOY.md:141` literally
-says "You may need to run this twice… run it again until it succeeds." Every deploy is a manual
-sequence a human can get wrong, and config is re-parsed from env on every request (slow).
-- **Fix:** add a one-shot init step that runs migrations **once** (only the `app` service, not
-  `queue`/`scheduler` — guard against concurrent migration) and builds the framework caches.
-  Options: an init/one-shot container, or an entrypoint branch gated to a single role. Document
-  the single source of truth in `DEPLOY.md`.
-
-### 8. No opcache / production PHP tuning
-The image installs php-fpm but configures no `opcache` (`Dockerfile` has no
-`opcache.enable=1`, `opcache.validate_timestamps=0`, memory sizing). For a production PHP app
-this is a large, free latency win.
-- **Fix:** add a production `php.ini`/opcache config layer in the Dockerfile.
-
-### 9. Resource limits are ignored by plain `docker compose`
-`deploy.resources.reservations` (and, depending on version, some limits) under `deploy:` are a
-Swarm construct. On a single-host `docker compose up` these are silently partially ignored, so
-the memory/CPU guarantees you think you have may not exist.
-- **Fix:** use `mem_limit` / `cpus` (Compose spec) or confirm the running Compose version honors
-  `deploy.resources.limits`; drop `reservations` unless using Swarm.
-
-### 10. No app-level healthcheck; caddy `depends_on: app` doesn't wait for readiness
-`compose.yaml:187` `caddy depends_on app` has no `condition: service_healthy`, and the `app`
-service defines no `healthcheck`, even though a good `/health` endpoint already exists
-(`routes/web.php:18-48`) plus Laravel's `/up` (`bootstrap/app.php:14`).
-- **Fix:** add a `healthcheck` to the `app` service hitting `/health` (or `/up`) and make Caddy
-  wait on it.
-
----
-
-## P2 — Maintainability
-
-### 11. Essentially no automated tests, despite complex money/availability logic
-> **Status (Nov 2026):** an isolated test stack now exists (`compose.test.yaml`; see the
-> "Testing" section in `CLAUDE.md`) with smoke tests for the booking form, availability API,
-> pending-booking command and admin access. The money and payment cases below are still uncovered.
-
-`tests/` contains only `TestCase.php` — **zero real tests**. The riskiest code (overlap/capacity
-race handling and DB lock in `BookingForm::submitReservation`, price/deposit/variable-symbol
-computation in the `Booking` model, Fio payment matching, pending-booking cancellation) is
-entirely unguarded. This is the biggest long-term maintenance liability.
-- **Fix:** add feature tests for: availability/overlap and `bed_capacity` enforcement, whole-cabin
-  blocking, deposit/total/variable-symbol computation, Fio transaction → booking matching with
-  `processed_transactions` dedupe, and the pending-window cancellation command.
-
-### 12. No CI/CD pipeline
-No `.github/workflows`. `laravel/pint` is already a dev dependency but nothing runs it; nothing
-runs the (future) test suite or builds the image.
-- **Fix:** add a GitHub Actions workflow: `composer install`, `pint --test`, `php artisan test`
-  (against a MySQL service), and optionally a Docker build.
-
-### 13. Committed cruft and secrets-adjacent files
-- Stray empty/tracked files: `booking`, `pendingWindow`, `supervisord.pid`,
-  `Fio_API_dokumentace_14-03-2026.pdf...Zone.Identifier` (a Windows artifact) — all tracked
-  (`git ls-files`). `supervisord.pid` in particular should never be committed.
-- A **1.2 MB PDF** (`Fio_API_dokumentace_14-03-2026.pdf`) is committed, bloating the repo and the
-  Docker build context.
-- `.dev.env` is committed with a real `APP_KEY` and dev DB passwords. Low risk (local only) but
-  a bad pattern — dev keys shouldn't live in git.
-- `.env.deploy` embeds a real address in `ADMIN_CRASH_EMAILS`.
-- **Fix:** `git rm` the stray files and add them to `.gitignore`; move the PDF to external docs
-  or `.dockerignore` it; rename `.env.deploy` → `.env.example` (composer's `setup` script at
-  `composer.json` already expects `.env.example`), and strip real values to placeholders.
-
-### 14. Image hygiene / supply chain
-- `Dockerfile:1` base `php:8.4-fpm-alpine` is **not digest-pinned**, while `compose.yaml`
-  pins mysql/meilisearch by digest — inconsistent.
-- Build tools `git`, `nodejs`, `npm` remain in the final runtime image (`Dockerfile:3-18,34-35`);
-  a multi-stage build (build assets in a node stage, copy `public/build` into a lean php-fpm
-  runtime) would shrink the image and cut attack surface.
-- Note: README/composer say PHP 8.2+, image is 8.4 — fine, but keep them intentionally aligned.
-- **Fix:** digest-pin the base image; split frontend build into a multi-stage build.
-
-### 15. Backups are single-location and unverified
-`compose.yaml:127-143` dumps MySQL nightly to a host bind mount `./backups`, rotated at 30 days.
-There is no offsite copy and no documented restore test — a host failure loses both DB and
-backups together.
-- **Fix:** ship dumps offsite (the `AWS_*`/S3 config is already scaffolded in env), and document
-  a periodic restore drill in `MAINTENANCE.md`.
-
----
-
-## Lower-priority / notes
-- `unserialize()` on queue payload in `AppServiceProvider.php:66` operates on framework-internal
-  data (low risk), but worth a comment noting the assumption.
-- `/health` (`routes/web.php`) performs a DB + cache write on every unauthenticated hit — fine at
-  current scale, but cache-writing on a public endpoint is a minor amplification vector; the
-  availability limiter doesn't cover it.
-- Mixed Czech/English in code comments/UI is fine functionally; just call it out for onboarding.
-
----
-
-## Suggested remediation order
-1. **P0 #1–#4** (token logging, trusted proxies, force HTTPS, vendor-volume footgun) — small,
-   high-impact, prevents an active secret leak and a silent stale-deploy class of bugs.
-2. **P1 #5–#10** (headers, admin throttle, automated migrate+cache in deploy, opcache,
-   healthcheck, resource limits).
-3. **P2 #11–#15** (tests first, then CI, then repo cleanup, image hardening, backup offsite).
-
-## Verification (for whoever implements later)
-- **#2/#3:** after setting trusted proxies, confirm `request()->ip()` in a temp log reflects the
-  real client (not the Caddy IP) and that `url()->current()` is `https`. Re-test that two
-  different client IPs get independent rate-limit buckets on the booking form.
-- **#1:** grep `storage/logs` after a Fio run to confirm no token substring appears.
-- **#4/#7:** rebuild the image with a changed dependency, redeploy, and confirm the running
-  `vendor/` and migrations reflect the new build (no stale volume).
-- **#5:** `curl -I https://<domain>` shows the new security headers.
-- **#11/#12:** `php artisan test` green in CI against a MySQL service; `pint --test` clean.
+Meilisearch was never used and is gone.
 
 ---
 
@@ -222,7 +67,7 @@ gateway is a reliability/UX upgrade, not a cost saving.
 
 | Option | Per-transaction | Monthly | Notes |
 |---|---|---|---|
-| **Keep Fio bank transfer** (current) | **0%** | **0 Kč** | Cheapest. Fix token-in-logs (#1) + harden matching instead of switching. |
+| **Keep Fio bank transfer** (current) | **0%** | **0 Kč** | Cheapest. |
 | Comgate | 0.79–0.99% (cards) | 0–149 Kč | Cheapest CZ card gateway; free setup/payouts; prices frozen to 31 Dec 2026. |
 | GoPay | low %, tiered | 0 Kč if turnover >50k/mo, else 80 Kč | Comparable. |
 
@@ -242,20 +87,17 @@ only if you want cards or the polling keeps causing incidents.
 
 ### Near-free supporting services
 - **Email:** Resend free tier (3,000/mo) = **$0**, or Amazon SES (~$0.10 / 1,000). Replaces raw
-  SMTP with real deliverability + bounce handling. (Fixes #4 in the email/SMTP sense.)
+  SMTP with real deliverability + bounce handling.
 - **Backups:** keep MySQL on the VPS; ship nightly dumps **offsite** to Backblaze B2 or a
   Hetzner Storage Box (~€0–3/mo). Cheaply fixes #15.
-- **Search:** **drop Meilisearch** — a whole service + key + RAM used only for admin filtering
-  of a small table. Free savings; removes a service and attack surface.
 - **Managed DB (PlanetScale/DO/RDS ~$15+/mo):** skip for cost reasons; offsite dumps cover the
   real risk at this scale.
 
 ### Cheapest recommended architecture (keeps the custom model)
 - **Host:** Hetzner CX22 (~$4), optionally + Ploi (+$8) to drop the babysitting
-- **Payments:** keep Fio bank transfer ($0) — fix token logging (#1) + harden matching
+- **Payments:** keep Fio bank transfer ($0)
 - **Email:** Resend free tier ($0)
 - **Backups:** dumps → Backblaze B2 (~$0)
-- **Drop:** Meilisearch
 - **Total: ~$4/mo DIY, or ~$12/mo hands-off** — vs. $30–50+ for a SaaS that wouldn't fit.
 
 _Pricing verified August 2026; Czech gateway rates frozen to end-2026 per Comgate. Sources:
@@ -325,7 +167,7 @@ and on the public form (`resources/views/livewire/booking-form.blade.php`).
   columns; payment creation in `BookingObserver::created()`; `POST /webhooks/comgate` controller.
 - **Change:** `BookingCreatedConfirmation` + its blade views (pay button instead of SPD QR).
 - **Remove:** `FioBankApiClient`, `ProcessFioBankPayments` + Fio test commands, the
-  `bookings:process-fio-payments` schedule, `services.fio_bank`, `FIO_BANK_API_TOKEN`, and
+  `bookings:process-fio-payments` schedule, `services.fio_bank`, `FIO_BANK_*`, and
   (optionally) `dfridrich/qr-platba`.
 - **Keep:** `bookings:process-pending` (reminders/auto-cancel — bank transfer can lag/never
   arrive, so the deadline still matters).

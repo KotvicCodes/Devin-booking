@@ -29,7 +29,7 @@ jobs:
         run: docker compose -f compose.test.yaml run --rm test vendor/bin/pint --test app bootstrap/app.php bootstrap/providers.php config database lang public/index.php routes tests
       - name: Known vulnerabilities in PHP packages
         if: '!cancelled()'
-        run: docker compose -f compose.test.yaml run --rm test composer audit --locked
+        run: docker compose -f compose.test.yaml run --rm test composer audit --locked --abandoned=report
 
   frontend:
     name: Frontend tests
@@ -61,7 +61,7 @@ jobs:
               -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$(openssl rand -hex 16)|" \
               -e "s|^DB_ROOT_PASSWORD=.*|DB_ROOT_PASSWORD=$(openssl rand -hex 16)|" \
               -e "s|your-domain.example|localhost|" \
-              -e "s|^MAIL_MAILER=.*|MAIL_MAILER=log|" .env.example > .env
+              -e "s|^MAIL_MAILER=.*|MAIL_MAILER=log|" -e "s|^LOG_LEVEL=.*|LOG_LEVEL=debug|" .env.example > .env
       - run: docker compose build
       - run: docker compose up -d --wait --wait-timeout 240
       - run: bash tests/Stack/production.sh

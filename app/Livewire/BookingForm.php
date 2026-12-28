@@ -8,6 +8,7 @@ use App\Settings\GeneralSettings;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 
 class BookingForm extends Component
@@ -55,6 +56,13 @@ class BookingForm extends Component
     public bool $consent_privacy = false;
 
     public bool $consent_house_rules = false;
+
+    /** The booking made from this page and a fingerprint of what was sent. */
+    #[Locked]
+    public ?int $bookedId = null;
+
+    #[Locked]
+    public string $bookedRequest = '';
 
     /**
      * Defines strict rules for incoming request data.
@@ -130,6 +138,14 @@ class BookingForm extends Component
         // Automatically checks properties against rules()
         // If it fails, a ValidationException is thrown and execution stops here
         $this->validate();
+
+        // An impatient second click, while the browser is still opening the next page, must not book twice.
+        $request = sha1((string) json_encode($this->only(array_keys($this->rules()))));
+        $booked = $this->bookedRequest === $request ? Booking::query()->active()->find($this->bookedId) : null;
+
+        if ($booked) {
+            return redirect()->to($booked->statusUrl());
+        }
 
         // Primary rate limit by IP (prevents broad spam).
         $ipKey = 'booking:submit:ip:'.$ip;
@@ -212,6 +228,8 @@ class BookingForm extends Component
             DB::statement("SELECT RELEASE_LOCK('booking_availability_lock')");
         }
 
+        $this->bookedId = $booking->id;
+        $this->bookedRequest = $request;
         session()->flash('booking_created', true);
 
         return redirect()->to($booking->statusUrl());

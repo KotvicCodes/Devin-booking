@@ -139,6 +139,20 @@ class BookingFormTest extends TestCase
         $this->assertSame(0, Booking::count());
     }
 
+    public function test_second_click_does_not_book_twice_but_another_stay_can_be_booked(): void
+    {
+        $form = $this->submit();
+        $form->call('submitReservation')->assertRedirect(Booking::sole()->statusUrl());
+        $this->assertSame(1, Booking::count());
+
+        $form->set('end_date', today()->addDays(33)->toDateString())->call('submitReservation')->assertHasNoErrors();
+        $this->assertSame(2, Booking::count());
+
+        Booking::latest('id')->first()->update(['status' => 'cancelled']);
+        $form->call('submitReservation')->assertHasNoErrors();
+        $this->assertSame(3, Booking::count());
+    }
+
     public function test_address_of_the_visitor_is_not_stored_with_the_rate_limit(): void
     {
         RateLimiter::spy();

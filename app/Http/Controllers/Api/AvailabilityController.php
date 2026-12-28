@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Settings\GeneralSettings;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class AvailabilityController extends Controller
 {
@@ -15,14 +16,16 @@ class AvailabilityController extends Controller
         $bookings = Booking::query()->active()
             ->where('end_date', '>=', today())
             ->orderBy('start_date')
-            ->get()
-            ->map(fn (Booking $booking) => [
+            ->toBase() // plain rows: every visitor loads this, and full models take most of the time
+            ->get(['customer_name', 'show_name_publicly', 'start_date', 'end_date', 'reserve_whole', 'status',
+                DB::raw('graduate_count + student_count + child_count + external_count AS guests')])
+            ->map(fn (object $booking) => [
                 // Published only with the guest's consent
                 'customer_name' => $booking->show_name_publicly ? $booking->customer_name : null,
-                'start_date' => $booking->start_date->toDateString(),
-                'end_date' => $booking->end_date->toDateString(),
-                'reserved_beds' => $booking->guestCount(),
-                'reserve_whole' => $booking->reserve_whole,
+                'start_date' => $booking->start_date,
+                'end_date' => $booking->end_date,
+                'reserved_beds' => (int) $booking->guests,
+                'reserve_whole' => (bool) $booking->reserve_whole,
                 'status' => $booking->status,
             ]);
 

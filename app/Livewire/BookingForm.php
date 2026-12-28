@@ -6,8 +6,10 @@ use App\Models\Booking;
 use App\Services\Availability;
 use App\Settings\GeneralSettings;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 
@@ -57,12 +59,14 @@ class BookingForm extends Component
 
     public bool $consent_house_rules = false;
 
-    /** The booking made from this page and a fingerprint of what was sent. */
+    /** Identifies one opened page, so that sending its form again can be recognised. */
     #[Locked]
-    public ?int $bookedId = null;
+    public string $formId = '';
 
-    #[Locked]
-    public string $bookedRequest = '';
+    public function mount(): void
+    {
+        $this->formId = (string) Str::uuid();
+    }
 
     /**
      * Defines strict rules for incoming request data.
@@ -139,14 +143,6 @@ class BookingForm extends Component
         // If it fails, a ValidationException is thrown and execution stops here
         $this->validate();
 
-        // An impatient second click, while the browser is still opening the next page, must not book twice.
-        $request = sha1((string) json_encode($this->only(array_keys($this->rules()))));
-        $booked = $this->bookedRequest === $request ? Booking::query()->active()->find($this->bookedId) : null;
-
-        if ($booked) {
-            return redirect()->to($booked->statusUrl());
-        }
-
         // Primary rate limit by IP (prevents broad spam).
         $ipKey = 'booking:submit:ip:'.$ip;
         if (RateLimiter::tooManyAttempts($ipKey, 30)) {
@@ -198,6 +194,14 @@ class BookingForm extends Component
         }
 
         try {
+            // A second click, or another try after the answer got lost, must not book twice.
+            // Kept on the server, because the browser may not know that the first one succeeded.
+            $sentKey = 'booking:sent:'.hash_hmac('sha256', (string) json_encode($this->only(['formId', ...array_keys($this->rules())])), (string) config('app.key'));
+
+            if ($booked = Booking::query()->active()->find(Cache::get($sentKey))) {
+                return redirect()->to($booked->statusUrl());
+            }
+
             // Checked while holding the lock, because someone else may have booked in the meantime.
             if ($conflict = $availability->conflict($start, $end, $totalRequestedGuests)) {
                 $this->addError('start_date', $conflict);
@@ -224,12 +228,11 @@ class BookingForm extends Component
                 'show_name_publicly' => true, // part of the consent above
                 'consented_at' => now(),
             ]);
+            Cache::put($sentKey, $booking->id, now()->addDay());
         } finally {
             DB::statement("SELECT RELEASE_LOCK('booking_availability_lock')");
         }
 
-        $this->bookedId = $booking->id;
-        $this->bookedRequest = $request;
         session()->flash('booking_created', true);
 
         return redirect()->to($booking->statusUrl());

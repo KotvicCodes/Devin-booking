@@ -55,16 +55,36 @@ when updating Filament and remove them when the upstream release includes them.
 Run `npm run test:frontend` to check the shipped JavaScript behavior; the isolated PHP
 suite also verifies that republishing retains the fixes.
 
-## Tests
+## Development
+
+### Tests
 
 ```bash
-docker compose -f compose.test.yaml run --rm test
+docker compose -f compose.test.yaml run --rm test                               # everything
+docker compose -f compose.test.yaml run --rm test --filter=BookingForm          # one test class
+docker compose -f compose.test.yaml run --rm test vendor/bin/pint --test app    # code style
 npm run test:frontend
 ```
 
-The test stack uses its own throwaway database and mounts the source read-only. GitHub Actions runs
-the tests on every push, and also starts the production and development stacks and checks them from
-the outside (`tests/Stack`).
+- The test stack uses its own throwaway database and mounts the source read-only.
+- Rebuild its image after a change in `composer.json` or `composer.lock`: add `--build` after `run`.
+- Mount every new top-level source folder in `compose.test.yaml`.
+- Keep MySQL for tests. The booking form uses a MySQL lock that SQLite does not have.
+- GitHub Actions runs the tests on every push, and also starts the production and development
+  stacks and checks them from the outside (`tests/Stack`).
+
+### Conventions
+
+- **Payments:** to mark a booking as paid, change `paid_amount` and save it, never `status`. The
+  model then sets the status and the observer sends the e-mails.
+- **Money** is in whole crowns. Comgate will need haléře (×100).
+- **Stays that have ended or have no e-mail** get no messages and no payment deadline. Free stays
+  have no deadline either. New notifications must follow the same rules.
+- **Logs** never contain tokens, addresses with tokens or guest data. Payment events go to the
+  `bookings` channel.
+- **Bug fixes** come with a test that fails without the fix.
+- **Texts for guests** are in Czech.
+- Update `IMPROVEMENTS.md` together with changes to payments, deployment or security.
 
 ## What The App Does
 

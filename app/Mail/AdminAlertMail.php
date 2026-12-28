@@ -9,7 +9,7 @@ use Illuminate\Mail\Mailables\Envelope;
 
 class AdminAlertMail extends Mailable
 {
-    use Queueable;
+    use Queueable, RetriesDelivery;
 
     /** @param list<string> $lines */
     public function __construct(public string $title, public array $lines) {}

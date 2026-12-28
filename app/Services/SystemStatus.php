@@ -24,13 +24,13 @@ final class SystemStatus
     {
         $backup = $this->lastBackupAt();
         $scheduler = $this->schedulerLastRunAt();
-        $oldestJob = DB::table('jobs')->min('created_at');
+        $oldestJob = DB::table('jobs')->min('available_at'); // not created_at: a retry may wait on purpose
 
         return array_values(array_filter([
             $backup === null ? 'Nebyla nalezena žádná záloha databáze.' : null,
             $backup?->lt(now()->subHours(self::BACKUP_MAX_AGE_HOURS)) ? 'Poslední záloha databáze je starší než jeden den.' : null,
             $scheduler === null || $scheduler->lt(now()->subMinutes(10)) ? 'Plánovač úloh neběží, nechodí upomínky ani platby z banky.' : null,
-            $oldestJob && $oldestJob < now()->subMinutes(15)->timestamp ? 'Fronta stojí, e-maily hostům se neodesílají.' : null,
+            $oldestJob !== null && $oldestJob < now()->subMinutes(15)->timestamp ? 'Fronta stojí, e-maily hostům se neodesílají.' : null,
             $this->failedJobs() > 0 ? "Selhané úlohy: {$this->failedJobs()}. Některé e-maily hostům nejspíš neodešly." : null,
             $this->fioIsStale() ? 'Import plateb z Fio banky přes 24 hodin neproběhl.' : null,
             PaymentInstructions::accountIsConfigured() ? null : 'V Obecném nastavení chybí platné číslo účtu, hosté nedostávají platební údaje.',

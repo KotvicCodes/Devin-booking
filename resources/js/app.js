@@ -3,7 +3,7 @@ import csCalendar from '@fullcalendar/core/locales/cs';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import flatpickr from 'flatpickr';
 import { Czech } from 'flatpickr/dist/l10n/cs.js';
-import { bedsText, calendarTitle, countNights, freeBeds, freeBedsInNight, plural, toDay, totalPrice } from './stay';
+import { bedsText, calendarTitle, countNights, freeBeds, freeBedsInNight, missingStep, plural, toDay, totalPrice } from './stay';
 
 let pending;
 
@@ -116,8 +116,8 @@ document.addEventListener('alpine:init', () => {
                 return this.start && this.end ? countNights(this.start, this.end) : 0;
             },
 
-            get nightsText() {
-                return plural(this.nights, 'noc', 'noci', 'nocí');
+            get paymentWindowText() {
+                return plural(this.rules.pending_window, 'den', 'dny', 'dní');
             },
 
             get availableBeds() {
@@ -142,12 +142,12 @@ document.addEventListener('alpine:init', () => {
 
             /** Why the form cannot be sent yet, or an empty string. */
             get missing() {
-                if (this.nights === 0) return 'Vyberte den příjezdu a den odjezdu.';
-                if (this.availableBeds === 0) return 'V tomto termínu je chata obsazená, vyberte prosím jiný.';
-                if (this.totalGuests === 0) return 'Přidejte alespoň jednoho hosta.';
-                if (this.isOverCapacity) return `V tomto termínu je volno jen ${bedsText(this.availableBeds)}.`;
-
-                return '';
+                return missingStep({
+                    unavailable: this.apiError && !this.loaded, // without the rules nothing can be checked
+                    nights: this.nights,
+                    availableBeds: this.availableBeds,
+                    guests: this.totalGuests,
+                });
             },
 
             setGuests(type, value) {

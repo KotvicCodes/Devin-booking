@@ -59,6 +59,17 @@ export function bedsText(count) {
     return plural(count, 'lůžko', 'lůžka', 'lůžek');
 }
 
+/** Why the booking form cannot be sent yet, or an empty string. */
+export function missingStep({ unavailable, nights, availableBeds, guests }) {
+    if (unavailable) return 'Obsazenost chaty se nepodařilo načíst. Obnovte prosím stránku.';
+    if (nights === 0) return 'Vyberte den příjezdu a den odjezdu.';
+    if (availableBeds === 0) return 'V tomto termínu je chata obsazená, vyberte prosím jiný.';
+    if (guests === 0) return 'Přidejte alespoň jednoho hosta.';
+    if (guests > availableBeds) return `V tomto termínu je volno jen ${bedsText(availableBeds)}.`;
+
+    return '';
+}
+
 export function calendarTitle(booking) {
     const beds = booking.reserve_whole ? 'celá chata' : bedsText(booking.reserved_beds);
     const status = booking.status === 'deposit_paid' ? 'potvrzeno' : 'rezervace';

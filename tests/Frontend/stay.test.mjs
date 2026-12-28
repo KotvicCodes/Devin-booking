@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addDays, bedsText, calendarTitle, countNights, freeBeds, freeBedsInNight, toDay, totalPrice } from '../../resources/js/stay.js';
+import { addDays, bedsText, calendarTitle, countNights, freeBeds, freeBedsInNight, missingStep, toDay, totalPrice } from '../../resources/js/stay.js';
 
 process.env.TZ = 'Europe/Prague';
 
@@ -46,4 +46,15 @@ test('calendar titles hide the name without consent and use correct Czech', () =
     assert.equal(calendarTitle({ customer_name: 'Jan Novák', reserved_beds: 3, status: 'deposit_paid' }), 'Jan Novák (3 lůžka; potvrzeno)');
     assert.equal(calendarTitle({ customer_name: null, reserve_whole: true, reserved_beds: 1, status: 'pending' }), 'Obsazeno (celá chata; rezervace)');
     assert.deepEqual([1, 2, 5, 0].map(bedsText), ['1 lůžko', '2 lůžka', '5 lůžek', '0 lůžek']);
+});
+
+test('the form says what is missing and never calls the cabin full when availability did not load', () => {
+    const ready = { unavailable: false, nights: 2, availableBeds: 5, guests: 3 };
+
+    assert.equal(missingStep(ready), '');
+    assert.match(missingStep({ ...ready, nights: 0 }), /den příjezdu/);
+    assert.match(missingStep({ ...ready, availableBeds: 0 }), /obsazená/);
+    assert.match(missingStep({ ...ready, guests: 0 }), /alespoň jednoho hosta/);
+    assert.match(missingStep({ ...ready, guests: 6 }), /jen 5 lůžek/);
+    assert.match(missingStep({ unavailable: true, nights: 2, availableBeds: 0, guests: 0 }), /nepodařilo načíst/);
 });

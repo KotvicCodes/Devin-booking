@@ -23,6 +23,7 @@ class BookingCalendarWidget extends FullCalendarWidget
             'locale' => 'cs',
             'firstDay' => 1,
             'initialView' => 'dayGridMonth',
+            'mobileInitialView' => 'listYear',
             'headerToolbar' => [
                 'left' => 'prev,next today',
                 'center' => 'title',
@@ -51,7 +52,7 @@ class BookingCalendarWidget extends FullCalendarWidget
                 'start' => $booking->start_date->toDateString(),
                 'end' => $booking->end_date->toDateString(),
                 'url' => BookingResource::getUrl(BookingResource::canEdit($booking) ? 'edit' : 'view', ['record' => $booking]),
-                'color' => $booking->status === Booking::DEPOSIT_PAID ? '#15803D' : '#B45309',
+                'color' => $booking->status === Booking::DEPOSIT_PAID ? 'success' : 'warning',
             ])
             ->toArray();
     }

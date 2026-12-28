@@ -269,6 +269,10 @@
 
                 <p x-show="missing" x-cloak x-text="missing" id="booking-missing" class="text-sm"></p>
 
+                @if ($errors->any())
+                    <p role="alert" class="text-sm text-fg-danger-strong dark:text-red-400">Rezervaci se nepodařilo odeslat. Opravte prosím údaje označené červeně.</p>
+                @endif
+
                 <button type="submit" wire:loading.attr="disabled" wire:target="submitReservation"
                     :disabled="missing !== ''" aria-describedby="booking-missing"
                     class="w-full text-white bg-brand dark:bg-blue-600 box-border border border-transparent hover:bg-brand-strong dark:hover:bg-blue-700 focus:ring-4 focus:ring-brand-medium dark:focus:ring-blue-800 shadow-xs font-medium leading-5 rounded-base text-sm px-4 py-3 focus:outline-none disabled:opacity-50 disabled:dark:bg-gray-600 disabled:cursor-not-allowed transition-colors relative">

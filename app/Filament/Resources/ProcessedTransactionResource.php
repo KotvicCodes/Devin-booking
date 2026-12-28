@@ -41,11 +41,13 @@ class ProcessedTransactionResource extends Resource
             ->columns([
                 Tables\Columns\TextColumn::make('id')
                     ->label('ID')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->sortable()
                     ->searchable(),
 
                 Tables\Columns\TextColumn::make('transaction_id')
                     ->label('ID Transakce')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->sortable()
                     ->searchable()
                     ->copyable()
@@ -102,6 +104,7 @@ class ProcessedTransactionResource extends Resource
 
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('Zapsáno')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->dateTime('d.m.Y H:i:s')
                     ->sortable(),
             ])

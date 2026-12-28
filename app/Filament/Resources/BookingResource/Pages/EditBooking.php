@@ -22,6 +22,11 @@ class EditBooking extends EditRecord
     #[Locked]
     public string $filledFrom = '';
 
+    public function getTitle(): string
+    {
+        return 'Rezervace: '.$this->record->customer_name;
+    }
+
     protected function getHeaderActions(): array
     {
         return [

@@ -10,6 +10,11 @@ class ViewBooking extends ViewRecord
 {
     protected static string $resource = BookingResource::class;
 
+    public function getTitle(): string
+    {
+        return 'Rezervace: '.$this->record->customer_name;
+    }
+
     protected function getHeaderActions(): array
     {
         return [EditAction::make()];

@@ -307,6 +307,19 @@ class BookingResource extends Resource
                     ->searchable()
                     ->sortable(),
 
+                // Displays the current payment or approval status using visual color indicators
+                TextColumn::make('status')
+                    ->label('Stav')
+                    ->badge()
+                    ->formatStateUsing(fn (string $state): string => Booking::STATUS_LABELS[$state] ?? $state)
+                    ->color(fn (string $state): string => match ($state) {
+                        Booking::PENDING => 'warning',
+                        Booking::DEPOSIT_PAID => 'success',
+                        default => 'danger',
+                    })
+                    ->description(fn (Booking $record): ?string => $record->remainingDeposit() > 0 && $record->enforce_payment_deadline
+                        ? 'splatné '.$record->payment_due_at?->format('j. n. Y') : null),
+
                 TextColumn::make('guests')
                     ->label('Hosté')
                     ->state(fn (Booking $record): string => $record->reserve_whole ? "{$record->guestCount()} (celá chata)" : (string) $record->guestCount()),
@@ -315,7 +328,7 @@ class BookingResource extends Resource
                 TextColumn::make('customer_email')
                     ->label('E-mail')
                     ->searchable()
-                    ->toggleable(),
+                    ->toggleable(isToggledHiddenByDefault: true),
 
                 TextColumn::make('customer_phone')
                     ->label('Telefon')
@@ -341,19 +354,6 @@ class BookingResource extends Resource
                     ->numeric()
                     ->sortable()
                     ->suffix(' Kč'),
-
-                // Displays the current payment or approval status using visual color indicators
-                TextColumn::make('status')
-                    ->label('Stav')
-                    ->badge()
-                    ->formatStateUsing(fn (string $state): string => Booking::STATUS_LABELS[$state] ?? $state)
-                    ->color(fn (string $state): string => match ($state) {
-                        Booking::PENDING => 'warning',
-                        Booking::DEPOSIT_PAID => 'success',
-                        default => 'danger',
-                    })
-                    ->description(fn (Booking $record): ?string => $record->remainingDeposit() > 0 && $record->enforce_payment_deadline
-                        ? 'splatné '.$record->payment_due_at?->format('j. n. Y') : null),
 
                 // Displays a truncated preview of the customer notes, hiding the column by default
                 TextColumn::make('customer_notes')

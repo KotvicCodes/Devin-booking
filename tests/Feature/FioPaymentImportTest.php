@@ -74,6 +74,11 @@ class FioPaymentImportTest extends TestCase
         $this->assertSame(0, $booking->fresh()->paid_amount);
         $this->assertSame(['1', '2', '3'], ProcessedTransaction::where('status', 'unmatched')->orderBy('id')->pluck('transaction_id')->all());
         $this->assertDatabaseMissing('processed_transactions', ['transaction_id' => '4']); // outgoing payments are not stored
+
+        // Somebody has to assign them before the unpaid booking is cancelled, but one e-mail is enough.
+        $this->artisan('bookings:process-fio-payments')->assertSuccessful();
+        Mail::assertQueued(AdminAlertMail::class, 1);
+        Mail::assertQueued(AdminAlertMail::class, fn ($mail) => str_contains($mail->render(), 'přiřadit k rezervaci: 3.'));
     }
 
     public function test_leading_zeros_in_the_variable_symbol_do_not_matter(): void

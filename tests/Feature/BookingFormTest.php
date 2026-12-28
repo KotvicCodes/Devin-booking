@@ -8,6 +8,7 @@ use App\Models\Booking;
 use App\Settings\GeneralSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -127,6 +128,31 @@ class BookingFormTest extends TestCase
         }
 
         $this->submit(['customer_email' => 'jana.novakova+chata@seznam.cz'])->assertHasNoErrors();
+    }
+
+    public function test_crafted_dates_with_a_time_cannot_make_a_stay_without_a_night(): void
+    {
+        $day = today()->addDays(30)->toDateString();
+
+        $this->submit(['start_date' => "$day 01:00", 'end_date' => "$day 23:00"])->assertHasErrors(['start_date', 'end_date']);
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_address_of_the_visitor_is_not_stored_with_the_rate_limit(): void
+    {
+        RateLimiter::spy();
+
+        $this->submit()->assertHasNoErrors();
+
+        RateLimiter::shouldHaveReceived('hit')->twice()->withArgs(fn (string $key) => ! str_contains($key, '127.0.0.1'));
+    }
+
+    public function test_privacy_policy_is_linked_next_to_its_consent(): void
+    {
+        app(GeneralSettings::class)->fill(['privacy_policy_url' => 'https://example.com/soukromi'])->save();
+
+        Livewire::test(BookingForm::class)->assertSee('https://example.com/soukromi');
     }
 
     private function submit(array $overrides = [])

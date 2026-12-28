@@ -57,7 +57,7 @@
                     <svg class="w-5 h-5 mr-3 text-brand dark:text-blue-400 shrink-0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline>
                     </svg>
-                    <span>Splatnost rezervace je <strong x-text="rules.pending_window + ' dní'"></strong> od jejího vytvoření. Prosíme o včasnou úhradu zálohy<span x-show="rules.deposit_percentage"> ve výši <strong x-text="rules.deposit_percentage + '%'"></strong> z celkové částky</span>, v opačném případě bude rezervace automaticky stornována.</span>
+                    <span>Splatnost rezervace je <strong x-text="rules.pending_window + ' dní'"></strong> od jejího vytvoření, nejpozději však v den příjezdu. Prosíme o včasnou úhradu zálohy<span x-show="rules.deposit_percentage"> ve výši <strong x-text="rules.deposit_percentage + '%'"></strong> z celkové částky</span>, v opačném případě bude rezervace automaticky stornována.</span>
                 </div>
 
                 <div class="flex items-start">
@@ -247,7 +247,7 @@
                 <div class="flex items-start mt-4">
                     <input wire:model="consent_privacy" id="consent_privacy" type="checkbox" class="flex-shrink-0 mt-1 w-4 h-4 border border-default-medium dark:border-gray-600 rounded-xs bg-neutral-secondary-medium dark:bg-gray-700 focus:ring-2 focus:ring-brand-soft dark:focus:ring-blue-600 dark:ring-offset-gray-800 cursor-pointer transition-colors">
                     <label for="consent_privacy" class="ms-3 mt-0 text-sm font-medium text-heading dark:text-gray-300 select-none cursor-pointer leading-relaxed">
-                        Souhlasím se zpracováním osobních údajů za účelem zpracování rezervace. Výslovně uděluji souhlas s tím, aby moje jméno bylo zveřejněno na webových stránkách v kalendáři dostupnosti.
+                        Souhlasím se @if ($settings->privacy_policy_url !== '')<a href="{{ $settings->privacy_policy_url }}" target="_blank" rel="noopener" class="text-fg-brand dark:text-blue-400 hover:underline">zpracováním osobních údajů</a>@else zpracováním osobních údajů @endif za účelem zpracování rezervace. Výslovně uděluji souhlas s tím, aby moje jméno bylo zveřejněno na webových stránkách v kalendáři dostupnosti.
                     </label>
                 </div>
                 @error('consent_privacy')

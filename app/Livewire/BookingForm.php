@@ -64,8 +64,8 @@ class BookingForm extends Component
     protected function rules(): array
     {
         return [
-            'start_date' => ['required', 'date', 'after_or_equal:today', 'before_or_equal:+1 year +2 days'],
-            'end_date' => ['required', 'date', 'after:start_date', 'before_or_equal:+1 year +1 month +2 days'],
+            'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:today', 'before_or_equal:+1 year +2 days'],
+            'end_date' => ['required', 'date_format:Y-m-d', 'after:start_date', 'before_or_equal:+1 year +1 month +2 days'],
             'graduate_count' => ['required', 'integer', 'min:0', 'max:500'],
             'student_count' => ['required', 'integer', 'min:0', 'max:500'],
             'child_count' => ['required', 'integer', 'min:0', 'max:500'],
@@ -122,8 +122,10 @@ class BookingForm extends Component
     {
         $this->resetErrorBag('throttle');
 
-        $ip = request()->ip() ?? 'unknown';
-        $email = strtolower(trim((string) $this->customer_email));
+        // Kept only as a fingerprint, because the cache table ends up in the backups.
+        $ip = hash_hmac('sha256', request()->ip() ?? 'unknown', (string) config('app.key'));
+        $this->customer_email = trim($this->customer_email);
+        $email = strtolower($this->customer_email);
 
         // Automatically checks properties against rules()
         // If it fails, a ValidationException is thrown and execution stops here

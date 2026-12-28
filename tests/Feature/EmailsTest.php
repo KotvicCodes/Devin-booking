@@ -17,8 +17,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Monolog\Handler\TestHandler;
 use RuntimeException;
+use Symfony\Component\Mailer\Exception\TransportException;
 use Tests\TestCase;
 
 class EmailsTest extends TestCase
@@ -120,6 +123,18 @@ class EmailsTest extends TestCase
 
             return str_contains($html, "rezervace č. {$booking->id}") && ! str_contains($html, 'guest@example.com') && ! str_contains($html, 'Test Guest');
         });
+    }
+
+    public function test_refused_email_is_logged_without_the_address(): void
+    {
+        $log = new TestHandler;
+        Log::getLogger()->pushHandler($log);
+
+        report(new TransportException('Expected response code "250" but got code "550": <guest@example.com> user unknown'));
+
+        $this->assertCount(1, $log->getRecords());
+        $this->assertStringContainsString('"550": <[e-mail]> user unknown', $log->getRecords()[0]->context['reason']);
+        $this->assertStringNotContainsString('guest@example.com', json_encode($log->getRecords()));
     }
 
     private function booking(array $attributes = []): Booking

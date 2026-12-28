@@ -9,6 +9,7 @@ use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 use Throwable;
 
 /**
@@ -31,6 +32,15 @@ final class CrashReporter
                 'sqlstate' => $e->getCode(),
                 'sql' => $e->getSql(),
                 'at' => self::location($e),
+            ]);
+
+            return false;
+        });
+
+        // Mail servers repeat the address of the guest when they refuse it.
+        $exceptions->reportable(function (TransportExceptionInterface $e): bool {
+            Log::error('E-mail could not be sent', [
+                'reason' => preg_replace('/[^\s<>"\']+@[^\s<>"\']+/', '[e-mail]', $e->getMessage()),
             ]);
 
             return false;

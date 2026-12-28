@@ -45,6 +45,8 @@ handling, and Fio payment import. It runs as a Docker Compose stack (`app`, `que
 | 12 | No CI | `.github/workflows/ci.yml`, including a start of both stacks and a restore of a backup |
 | 13 | Stray files | Removed. `.env.example` replaced `.env.deploy`. The Fio PDF stays as documentation, outside the image. |
 | 14 | Image contents | Multi-stage build without build tools, non-root processes, no `.env` files |
+| 16 | Guests who paid could be cancelled while the bank import was down | `bookings:process-pending` waits until the import has succeeded after the deadline, and alerts admins |
+| 17 | Visitor IP addresses and guest e-mail addresses in the cache table and log | Only a keyed fingerprint of the IP address is stored, expired cache entries are deleted every night, and refused e-mails are logged without the address |
 
 Meilisearch was never used and is gone.
 

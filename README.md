@@ -109,7 +109,7 @@ Bookings are managed through `BookingResource`.
 - `reserve_whole` blocks overlapping public bookings.
 - `total_price`, `deposit_amount`, and `variable_symbol` are handled in the `Booking` model save logic.
 - A price or deposit typed by an administrator is kept. Automatic amounts follow the dates and guests.
-- Every booking has its own payment deadline (`payment_due_at`). Changing the setting affects new bookings only.
+- Every booking has its own payment deadline (`payment_due_at`). Changing the setting affects new bookings only. It is never later than the arrival.
 - If `customer_email` is missing, confirmation and deadline enforcement are disabled.
 - If `total_price` is `0`, the booking is treated as paid and payment enforcement is disabled.
 
@@ -137,7 +137,7 @@ The public API returns cabin rules and active bookings only. A guest name is inc
 Email templates live in `resources/views/emails/`.
 
 - `App\Observers\BookingObserver` queues booking confirmation and update emails after commit.
-- `bookings:process-pending` reminds guests 3 days and 1 day before the deadline and cancels unpaid bookings at noon after it.
+- `bookings:process-pending` reminds guests 3 days and 1 day before the deadline and cancels unpaid bookings at noon after it. It never cancels a stay that has already started, and it waits while the bank import is behind.
 - `bookings:process-fio-payments` imports payments from Fio banka and adds them to bookings by variable symbol. It is off until a token and a start date are set.
 - Processed bank transactions are stored in `processed_transactions` to prevent duplicates.
 - Failed queue jobs and production exceptions can send crash notices to `ADMIN_CRASH_EMAILS`.

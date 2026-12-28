@@ -109,7 +109,7 @@ class DependencyCompatibilityTest extends TestCase
         Livewire::test(SettingsPage::class)
             ->fillForm([
                 'bed_capacity' => 24,
-                'bank_account_number' => '123456789',
+                'bank_account_number' => '2000145399',
                 'bank_code' => '2010',
             ])
             ->call('save')
@@ -146,6 +146,19 @@ class DependencyCompatibilityTest extends TestCase
         $this->assertSame([$booking->id], array_column($events, 'id'));
         $this->assertSame($booking->start_date->toDateString(), $events[0]['start']);
         $this->assertSame(url("/admin/bookings/{$booking->id}/edit"), $events[0]['url']);
+    }
+
+    public function test_calendar_renders_paid_and_unpaid_bookings_through_the_package(): void
+    {
+        $this->actingAs(User::factory()->create(['is_super_admin' => true]));
+        $unpaid = $this->makeBooking();
+        $paid = $this->makeBooking(['paid_amount' => 1_000_000]);
+
+        // The package turns colours into CSS itself and refuses the ones it does not know.
+        Livewire::test(BookingCalendarWidget::class)
+            ->assertCalendarHasEvent(['id' => $unpaid->id], today()->addDays(29), today()->addDays(33))
+            ->assertCalendarHasEvent(['id' => $paid->id], today()->addDays(29), today()->addDays(33))
+            ->assertCalendarEventCount(2, today()->addDays(29), today()->addDays(33));
     }
 
     private function makeBooking(array $attributes = []): Booking

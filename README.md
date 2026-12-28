@@ -15,27 +15,38 @@ Laravel booking and administration system for a cabin rental. The app provides a
 
 ## Running The App
 
-The repository contains two Docker Compose setups:
+The only requirement is Docker. The development stack comes with demo data and a local mailbox, and
+never sends a real e-mail:
 
-- Production: compose.yaml
-- Development: compose.dev.yaml
+```bash
+docker compose -f compose.dev.yaml up -d --build --wait
+docker compose -f compose.dev.yaml exec app php artisan db:seed
+```
 
-Production runs `app`, `queue`, `scheduler`, `db`, `backup`, `meilisearch`, and `caddy`.
-Development runs `app`, `queue`, `scheduler`, `db`, `meilisearch`, and `mailpit`.
+- <http://localhost>: the public booking page
+- <http://localhost/admin>: the administration. Sign in as `admin@example.com` (everything) or
+  `spravce@example.com` (can only view bookings), both with the password `demo-password-123`.
+- <http://localhost:8025>: every e-mail the app sent
 
-To start production locally or on a server:
+To simulate an incoming bank payment, use the variable symbol of a booking and an amount in crowns:
 
-`docker compose -f compose.yaml up -d`
+```bash
+docker compose -f compose.dev.yaml exec app php artisan bookings:test-fio-payment 26121234 1360
+```
 
-To start the development stack:
+PHP and template changes show up immediately. After a change in `resources/css`, `resources/js` or
+the dependencies, run the first command again. To start over with an empty database, run
+`docker compose -f compose.dev.yaml down -v`. That is safe only for the development stack.
 
-`docker compose -f compose.dev.yaml up -d`
+Production uses `compose.yaml` with `.env`, see `DEPLOY.md`.
 
-Install frontend dependencies with `npm ci` and build them with `npm run build`.
+### Frontend
+
+The image builds the frontend. To build it outside Docker, run `composer install` first, because
+the admin theme uses stylesheets from `vendor/`, and then `npm ci` and `npm run build`.
 The build writes the application version from `package.json` to `public/build/version.json`.
-The initial versioned release is `0.0.1`.
 
-Filament's asset publishing command applies compatibility fixes for the reviewed 5.12.0
+Filament's asset publishing command applies compatibility fixes for the reviewed 5.12.7
 bundles automatically, including during `composer install` and `filament:upgrade`.
 The fixes preserve sidebar preferences, release modal focus and scroll locks, recover
 notification pulls with bounded retries, and handle table request failures and Escape.
@@ -44,9 +55,36 @@ when updating Filament and remove them when the upstream release includes them.
 Run `npm run test:frontend` to check the shipped JavaScript behavior; the isolated PHP
 suite also verifies that republishing retains the fixes.
 
-The production stack uses `.env`. The development stack uses `.dev.env`.
+## Development
 
-Mailpit is available in the development stack at <http://localhost:8025>.
+### Tests
+
+```bash
+docker compose -f compose.test.yaml run --rm test                               # everything
+docker compose -f compose.test.yaml run --rm test --filter=BookingForm          # one test class
+docker compose -f compose.test.yaml run --rm test vendor/bin/pint --test app    # code style
+npm run test:frontend
+```
+
+- The test stack uses its own throwaway database and mounts the source read-only.
+- Rebuild its image after a change in `composer.json` or `composer.lock`: add `--build` after `run`.
+- Mount every new top-level source folder in `compose.test.yaml`.
+- Keep MySQL for tests. The booking form uses a MySQL lock that SQLite does not have.
+- GitHub Actions runs the tests on every push, and also starts the production and development
+  stacks and checks them from the outside (`tests/Stack`).
+
+### Conventions
+
+- **Payments:** to mark a booking as paid, change `paid_amount` and save it, never `status`. The
+  model then sets the status and the observer sends the e-mails.
+- **Money** is in whole crowns. Comgate will need haléře (×100).
+- **Stays that have ended or have no e-mail** get no messages and no payment deadline. Free stays
+  have no deadline either. New notifications must follow the same rules.
+- **Logs** never contain tokens, addresses with tokens or guest data. Payment events go to the
+  `bookings` channel.
+- **Bug fixes** come with a test that fails without the fix.
+- **Texts for guests** are in Czech.
+- Update `IMPROVEMENTS.md` together with changes to payments, deployment or security.
 
 ## What The App Does
 
@@ -70,6 +108,8 @@ Bookings are managed through `BookingResource`.
 - Dogs affect pricing but do not count toward bed capacity.
 - `reserve_whole` blocks overlapping public bookings.
 - `total_price`, `deposit_amount`, and `variable_symbol` are handled in the `Booking` model save logic.
+- A price or deposit typed by an administrator is kept. Automatic amounts follow the dates and guests.
+- Every booking has its own payment deadline (`payment_due_at`). Changing the setting affects new bookings only. It is never later than the arrival.
 - If `customer_email` is missing, confirmation and deadline enforcement are disabled.
 - If `total_price` is `0`, the booking is treated as paid and payment enforcement is disabled.
 
@@ -87,16 +127,18 @@ The homepage renders `resources/views/booking.blade.php`.
 - A Livewire form (`App\Livewire\BookingForm`) handles reservation submission.
 - Availability is served from `/api/availability`.
 - The booking form enforces capacity and overlap rules server-side with rate limiting and a database lock.
+- After submitting, the guest gets a private page (`/rezervace/{id}` with a signed link) with the booking status and payment QR code. The confirmation e-mail links to it.
+- The pages load nothing from other servers.
 
-The public API returns cabin rules and active bookings only; it does not expose private banking details.
+The public API returns cabin rules and active bookings only. A guest name is included only with consent.
 
 ### Background Jobs And Email
 
 Email templates live in `resources/views/emails/`.
 
 - `App\Observers\BookingObserver` queues booking confirmation and update emails after commit.
-- `bookings:process-pending` sends payment warnings and cancels overdue bookings based on `pending_window`.
-- `bookings:process-fio-payments` imports Fio Bank transactions and updates bookings by variable symbol.
+- `bookings:process-pending` reminds guests 3 days and 1 day before the deadline and cancels unpaid bookings at noon after it. It never cancels a stay that has already started, and it waits while the bank import is behind.
+- `bookings:process-fio-payments` imports payments from Fio banka and adds them to bookings by variable symbol. It is off until a token and a start date are set.
 - Processed bank transactions are stored in `processed_transactions` to prevent duplicates.
 - Failed queue jobs and production exceptions can send crash notices to `ADMIN_CRASH_EMAILS`.
 
@@ -104,26 +146,13 @@ Email templates live in `resources/views/emails/`.
 
 Defined in `routes/console.php`:
 
-- `bookings:process-pending` runs at 00:00, 08:00, 12:00, and 20:00.
-- `bookings:process-fio-payments` runs every 10 minutes from 07:00 to 21:00.
+- `bookings:process-pending` at 8:00, 12:00 and 20:00
+- `bookings:process-fio-payments` every 10 minutes from 7:00 to 21:50, when configured
+- `app:check-health --mail` at 9:00
 
-## Operations Guide
+## Documentation
 
-Routine checks:
-
-- `docker compose ps`
-- `docker compose logs app --tail=100`
-- `docker compose logs queue --tail=100`
-- `docker compose logs scheduler --tail=100`
-- `ls backups`
-
-Backup files are rotated after 30 days.
-
-If something is broken:
-
-- Restart the app container with `docker compose restart app`.
-- Check queue logs if emails are not being sent.
-- Check scheduler logs if reminders or Fio imports stop running.
-- Avoid destructive commands such as `docker compose down -v`, `php artisan migrate:fresh`, or `php artisan db:wipe` on production.
-
-If you need the deployment checklist, start with `DEPLOY.md`.
+- `DEPLOY.md`: installation, upgrades, bank import, backups
+- `MAINTENANCE.md`: regular checks and troubleshooting
+- `IMPROVEMENTS.md`: open topics and the planned payment gateway
+- **Návod k systému** in the administration: how bookings, payments and e-mails behave (in Czech)

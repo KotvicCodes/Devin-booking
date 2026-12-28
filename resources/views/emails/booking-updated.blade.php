@@ -1,18 +1,13 @@
-<!DOCTYPE html>
-<html>
-<head>
-    <title>Úprava Vaší rezervace</title>
-</head>
-<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-    <h2>Úprava Vaší rezervace</h2>
-    <p>Vážená/ý {{ $booking->customer_name }},</p>
+@extends('emails.layout')
 
-    <p>informujeme Vás, že ve Vaší rezervaci chaty došlo ke změnám. Ty se mohou týkat termínu, počtu osob nebo celkové částky k úhradě.</p>
+@section('heading', 'Vaše rezervace se změnila')
+
+@section('content')
+    <p>Dobrý den, {{ $booking->customer_name }},</p>
+
+    <p>upravili jsme Vaši rezervaci chaty Děvín. Takhle vypadá teď:</p>
 
     @include('emails.components.booking-summary')
 
-    <p>V případě nesrovnalostí nebo dotazů nás neváhejte kontaktovat.</p>
-
-    <p>S pozdravem,<br>Tým správy chaty</p>
-</body>
-</html>
+    <p>Pokud něco nesouhlasí, dejte nám prosím vědět.</p>
+@endsection

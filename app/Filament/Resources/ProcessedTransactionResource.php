@@ -3,8 +3,13 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\ProcessedTransactionResource\Pages;
+use App\Models\Booking;
 use App\Models\ProcessedTransaction;
+use App\Services\BookingPayments;
+use App\Support\Czech;
+use Filament\Actions\Action;
 use Filament\Forms;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables;
 use Filament\Tables\Table;
@@ -15,17 +20,19 @@ class ProcessedTransactionResource extends Resource
 
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-banknotes';
 
-    protected static ?string $navigationLabel = 'Zpracované Platby';
+    protected static ?string $navigationLabel = 'Přijaté platby';
 
-    protected static ?string $modelLabel = 'Zpracovaná Platba';
+    protected static ?string $modelLabel = 'Přijatá platba';
 
-    protected static ?string $pluralModelLabel = 'Zpracované Platby';
+    protected static ?string $pluralModelLabel = 'Přijaté platby';
 
     protected static ?int $navigationSort = 40;
 
     public static function canViewAny(): bool
     {
-        return auth()->user()?->can_manage_financials ?? false;
+        $user = auth()->user();
+
+        return (bool) ($user?->is_super_admin || $user?->can_manage_financials);
     }
 
     public static function table(Table $table): Table
@@ -34,15 +41,16 @@ class ProcessedTransactionResource extends Resource
             ->columns([
                 Tables\Columns\TextColumn::make('id')
                     ->label('ID')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->sortable()
                     ->searchable(),
 
                 Tables\Columns\TextColumn::make('transaction_id')
                     ->label('ID Transakce')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->sortable()
                     ->searchable()
                     ->copyable()
-                    ->tooltip('ID z banky (Fio Bank)')
                     ->size('sm'),
 
                 Tables\Columns\TextColumn::make('variable_symbol')
@@ -51,16 +59,13 @@ class ProcessedTransactionResource extends Resource
                     ->searchable()
                     ->size('sm'),
 
-                Tables\Columns\TextColumn::make('booking.id')
+                Tables\Columns\TextColumn::make('booking_id')
                     ->label('Rezervace')
-                    ->url(
-                        fn (ProcessedTransaction $record): string => $record->booking_id
-                        ? route('filament.admin.resources.bookings.edit', $record->booking)
-                        : '#'
-                    )
-                    ->color('warning')
-                    ->formatStateUsing(fn ($state) => $state ? "#{$state}" : 'N/A')
-                    ->searchable()
+                    ->placeholder('žádná')
+                    ->formatStateUsing(fn (int $state): string => "č. {$state}")
+                    ->url(fn (ProcessedTransaction $record): ?string => $record->booking && BookingResource::canView($record->booking)
+                        ? BookingResource::getUrl(BookingResource::canEdit($record->booking) ? 'edit' : 'view', ['record' => $record->booking])
+                        : null)
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('booking.customer_name')
@@ -71,23 +76,25 @@ class ProcessedTransactionResource extends Resource
                 Tables\Columns\TextColumn::make('amount')
                     ->label('Částka')
                     ->sortable()
-                    ->numeric(decimalPlaces: 0)
-                    ->formatStateUsing(fn ($state) => $state.' Kč')
+                    ->formatStateUsing(fn (int $state): string => Czech::money($state))
                     ->alignment('right'),
+
+                Tables\Columns\TextColumn::make('paid_on')
+                    ->label('Datum platby')
+                    ->date('d.m.Y')
+                    ->placeholder('neuvedeno')
+                    ->sortable(),
 
                 Tables\Columns\TextColumn::make('status')
                     ->badge()
-                    ->label('Status')
+                    ->label('Stav')
                     ->sortable()
-                    ->colors([
-                        'success' => 'processed',
-                        'warning' => 'skipped',
-                    ])
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'processed' => '✅ Zpracováno',
-                        'skipped' => '⏭️ Přeskočeno',
-                        default => $state,
-                    }),
+                    ->color(fn (string $state): string => match ($state) {
+                        ProcessedTransaction::PROCESSED => 'success',
+                        ProcessedTransaction::UNMATCHED => 'warning',
+                        default => 'gray',
+                    })
+                    ->formatStateUsing(fn (string $state): string => ProcessedTransaction::STATUS_LABELS[$state] ?? $state),
 
                 Tables\Columns\TextColumn::make('notes')
                     ->label('Poznámky')
@@ -96,26 +103,18 @@ class ProcessedTransactionResource extends Resource
                     ->wrap(),
 
                 Tables\Columns\TextColumn::make('created_at')
-                    ->label('Čas Zpracování')
+                    ->label('Zapsáno')
+                    ->toggleable(isToggledHiddenByDefault: true)
                     ->dateTime('d.m.Y H:i:s')
                     ->sortable(),
             ])
             ->filters([
                 Tables\Filters\SelectFilter::make('status')
-                    ->label('Status')
-                    ->options([
-                        'processed' => '✅ Zpracováno',
-                        'skipped' => '⏭️ Přeskočeno',
-                    ]),
-
-                Tables\Filters\SelectFilter::make('booking_id')
-                    ->label('Rezervace')
-                    ->relationship('booking', 'id')
-                    ->searchable()
-                    ->preload(),
+                    ->label('Stav')
+                    ->options(ProcessedTransaction::STATUS_LABELS),
 
                 Tables\Filters\Filter::make('created_at')
-                    ->form([
+                    ->schema([
                         Forms\Components\DatePicker::make('created_from')
                             ->label('Od'),
                         Forms\Components\DatePicker::make('created_until')
@@ -133,9 +132,62 @@ class ProcessedTransactionResource extends Resource
                             );
                     }),
             ])
+            ->recordActions([
+                Action::make('assign')
+                    ->label('Přiřadit')
+                    ->icon('heroicon-o-link')
+                    ->visible(fn (ProcessedTransaction $record): bool => $record->status !== ProcessedTransaction::PROCESSED && $record->amount > 0)
+                    ->modalHeading('Přiřadit platbu k rezervaci')
+                    ->modalDescription(fn (ProcessedTransaction $record): string => Czech::money($record->amount).' se přičte k zaplacené částce. Host dostane e-mail, pokud ho má rezervace zapnutý.')
+                    ->schema([
+                        Forms\Components\Select::make('booking_id')
+                            ->label('Rezervace')
+                            ->required()
+                            ->searchable()
+                            ->searchPrompt('Hledejte podle jména, čísla rezervace nebo VS')
+                            ->getSearchResultsUsing(fn (string $search): array => Booking::query()
+                                ->where(fn ($query) => $query->where('customer_name', 'like', "%{$search}%")
+                                    ->orWhere('variable_symbol', 'like', "%{$search}%")
+                                    ->when(ctype_digit($search), fn ($query) => $query->orWhere('id', $search)))
+                                ->latest('start_date')->limit(20)->get()
+                                ->mapWithKeys(fn (Booking $booking) => [$booking->id => static::describe($booking)])->all())
+                            ->getOptionLabelUsing(fn ($value): ?string => ($booking = Booking::find($value)) ? static::describe($booking) : null),
+                    ])
+                    ->action(function (ProcessedTransaction $record, array $data, BookingPayments $payments): void {
+                        $payments->assign($record, Booking::findOrFail($data['booking_id']));
+                        Notification::make()->success()->title('Platba je připsaná k rezervaci')->send();
+                    }),
+
+                Action::make('ignore')
+                    ->label('Nesouvisí')
+                    ->icon('heroicon-o-x-mark')
+                    ->color('gray')
+                    ->visible(fn (ProcessedTransaction $record): bool => $record->status === ProcessedTransaction::UNMATCHED)
+                    ->requiresConfirmation()
+                    ->modalDescription('Platba nepatří k žádné rezervaci, například dar, nebo už je vrácená.')
+                    ->action(fn (ProcessedTransaction $record) => $record->update(['status' => ProcessedTransaction::SKIPPED])),
+            ])
             ->defaultSort('created_at', 'desc')
             ->paginated([25, 50, 100])
             ->striped();
+    }
+
+    private static function describe(Booking $booking): string
+    {
+        return "č. {$booking->id}: {$booking->customer_name}, {$booking->start_date->format('j. n. Y')}, "
+            .Booking::STATUS_LABELS[$booking->status].', VS '.$booking->variable_symbol;
+    }
+
+    public static function getNavigationBadge(): ?string
+    {
+        $waiting = ProcessedTransaction::where('status', ProcessedTransaction::UNMATCHED)->count();
+
+        return $waiting ? (string) $waiting : null;
+    }
+
+    public static function getNavigationBadgeTooltip(): ?string
+    {
+        return 'Platby čekající na přiřazení';
     }
 
     public static function getPages(): array

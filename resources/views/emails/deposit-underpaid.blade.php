@@ -1,23 +1,13 @@
-<!DOCTYPE html>
-<html>
+@extends('emails.layout')
 
-<head>
-    <title>Nedoplatek zálohy</title>
-</head>
+@section('heading', 'Záloha ještě není celá')
 
-<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-    <h2>Dobrý den, {{ $booking->customer_name }},</h2>
+@section('content')
+    <p>Dobrý den, {{ $booking->customer_name }},</p>
 
-    <p>zaznamenali jsme Vaši platbu ve výši <strong>{{ number_format($booking->paid_amount, 0, ',', ' ') }} Kč</strong>
-        k rezervaci chaty Děvín (Variabilní symbol: {{ $booking->variable_symbol }}).</p>
-
-    <p>Tato částka bohužel nepokrývá minimální požadovanou zálohu pro potvrzení termínu.</p>
+    <p>děkujeme za platbu. Zatím jsme přijali <strong>{{ \App\Support\Czech::money($booking->paid_amount) }}</strong>, do celé zálohy ještě chybí <strong>{{ \App\Support\Czech::money($booking->remainingDeposit()) }}</strong>.</p>
 
     @include('emails.components.booking-summary')
 
-    <p>Děkujeme za pochopení.</p>
-    <br>
-    <p>S pozdravem,<br>Tým chaty Děvín</p>
-</body>
-
-</html>
+    <p>Po doplacení Vám přijde potvrzení rezervace.</p>
+@endsection

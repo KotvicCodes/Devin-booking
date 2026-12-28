@@ -8,6 +8,7 @@ use App\Models\Booking;
 use App\Settings\GeneralSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -29,9 +30,11 @@ class BookingFormTest extends TestCase
     {
         $this->submit(['graduate_count' => 2, 'dog_count' => 1])
             ->assertHasNoErrors()
-            ->assertRedirect('/');
+            ->assertRedirect(Booking::sole()->statusUrl());
 
         $booking = Booking::sole();
+        $this->assertTrue($booking->show_name_publicly);
+        $this->assertNotNull($booking->consented_at);
 
         $this->assertSame('pending', $booking->status);
         // (2 × 100 + 1 × 50 + 3000 wood) × 2 nights
@@ -78,6 +81,78 @@ class BookingFormTest extends TestCase
         $this->submit(['graduate_count' => 1])->assertHasErrors('start_date');
 
         $this->assertSame(1, Booking::count());
+    }
+
+    public function test_a_stay_may_start_on_the_day_another_one_ends(): void
+    {
+        $this->existingBooking(['graduate_count' => 1, 'reserve_whole' => true]);
+
+        $this->submit(['start_date' => today()->addDays(32)->toDateString(), 'end_date' => today()->addDays(33)->toDateString()])->assertHasNoErrors();
+        $this->submit(['start_date' => today()->addDays(29)->toDateString(), 'end_date' => today()->addDays(30)->toDateString()])->assertHasNoErrors();
+    }
+
+    public function test_capacity_is_checked_for_every_night(): void
+    {
+        app(GeneralSettings::class)->fill(['bed_capacity' => 10])->save();
+        $this->existingBooking(['graduate_count' => 6]);
+        $this->existingBooking(['graduate_count' => 6, 'start_date' => today()->addDays(32), 'end_date' => today()->addDays(34)]);
+
+        // The two bookings follow each other, so 4 beds are free every night.
+        $stay = ['start_date' => today()->addDays(30)->toDateString(), 'end_date' => today()->addDays(34)->toDateString()];
+        $this->submit($stay + ['graduate_count' => 5])->assertHasErrors('start_date');
+        $this->submit($stay + ['graduate_count' => 4])->assertHasNoErrors();
+    }
+
+    public function test_cancelled_bookings_free_their_beds(): void
+    {
+        $this->existingBooking(['reserve_whole' => true, 'graduate_count' => 1, 'status' => 'cancelled']);
+
+        $this->submit()->assertHasNoErrors();
+    }
+
+    public function test_absurd_input_is_a_validation_error_and_not_a_crash(): void
+    {
+        $this->submit(['graduate_count' => 2147483647])->assertHasErrors('graduate_count');
+        $this->submit(['dog_count' => -5])->assertHasErrors('dog_count');
+        $this->submit(['customer_notes' => str_repeat('x', 100000)])->assertHasErrors('customer_notes');
+        $this->submit(['start_date' => today()->subDay()->toDateString()])->assertHasErrors('start_date');
+        $this->submit(['end_date' => today()->addDays(30)->toDateString()])->assertHasErrors('end_date');
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_mistyped_email_is_caught_because_payment_details_go_there(): void
+    {
+        foreach (['jana@seznam', 'jana.seznam.cz', 'jana@seznam,cz', 'jana@@seznam.cz'] as $email) {
+            $this->submit(['customer_email' => $email])->assertHasErrors('customer_email');
+        }
+
+        $this->submit(['customer_email' => 'jana.novakova+chata@seznam.cz'])->assertHasNoErrors();
+    }
+
+    public function test_crafted_dates_with_a_time_cannot_make_a_stay_without_a_night(): void
+    {
+        $day = today()->addDays(30)->toDateString();
+
+        $this->submit(['start_date' => "$day 01:00", 'end_date' => "$day 23:00"])->assertHasErrors(['start_date', 'end_date']);
+
+        $this->assertSame(0, Booking::count());
+    }
+
+    public function test_address_of_the_visitor_is_not_stored_with_the_rate_limit(): void
+    {
+        RateLimiter::spy();
+
+        $this->submit()->assertHasNoErrors();
+
+        RateLimiter::shouldHaveReceived('hit')->twice()->withArgs(fn (string $key) => ! str_contains($key, '127.0.0.1'));
+    }
+
+    public function test_privacy_policy_is_linked_next_to_its_consent(): void
+    {
+        app(GeneralSettings::class)->fill(['privacy_policy_url' => 'https://example.com/soukromi'])->save();
+
+        Livewire::test(BookingForm::class)->assertSee('https://example.com/soukromi');
     }
 
     private function submit(array $overrides = [])

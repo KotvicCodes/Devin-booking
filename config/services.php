@@ -37,6 +37,8 @@ return [
 
     'fio_bank' => [
         'token' => env('FIO_BANK_API_TOKEN'),
+        // First day (YYYY-MM-DD) whose payments are imported. The import stays off without it.
+        'import_from' => env('FIO_BANK_IMPORT_FROM'),
     ],
 
 ];

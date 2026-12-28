@@ -2,112 +2,70 @@
 
 namespace App\Services;
 
+use Carbon\CarbonInterface;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
+/**
+ * Reads account movements from the Fio API.
+ *
+ * It uses the /periods/ endpoint, which has no side effects. The /last/ endpoint would move a
+ * server-side bookmark on every call, so a crash after the download would lose payments.
+ * Fio allows one request per token every 30 seconds.
+ */
 class FioBankApiClient
 {
-    private string $token;
-    private string $baseUrl = 'https://fioapi.fio.cz/v1/rest';
-    private int $requestDelay = 31000; // 31 seconds between requests (Fio API requires this)
+    private const BASE_URL = 'https://fioapi.fio.cz/v1/rest';
 
-    public function __construct()
-    {
-        // Cast so a missing FIO_BANK_API_TOKEN yields '' (isConfigured() === false) instead of a
-        // TypeError. The command is constructed on every artisan boot, so null broke all of artisan.
-        $this->token = (string) config('services.fio_bank.token');
-    }
-
-    /**
-     * Fetch transactions since last download.
-     * 
-     * Fio Bank API endpoint: /last/{token}/transactions.json
-     * This automatically saves a checkpoint on the server after successful fetch.
-     * Subsequent calls will only return new transactions since the last successful download.
-     * 
-     * @return array|null The transaction data or null if request fails
-     */
-    public function getLastTransactions(): ?array
-    {
-        try {
-            $url = "{$this->baseUrl}/last/{$this->token}/transactions.json";
-
-            Log::channel('bookings')->info("Fetching new transactions from Fio Bank API: {$url}");
-
-            $response = Http::timeout(10)->get($url);
-
-            if (!$response->successful()) {
-                Log::channel('bookings')->error("Fio Bank API error: HTTP {$response->status()}", [
-                    'response' => $response->body(),
-                ]);
-                return null;
-            }
-
-            $data = $response->json();
-
-            $transactionCount = count($data['transactionList']['transaction'] ?? []);
-            Log::channel('bookings')->info("Successfully fetched {$transactionCount} transactions from Fio Bank");
-
-            return $data;
-        } catch (\Exception $e) {
-            Log::channel('bookings')->error("Fio Bank API exception: {$e->getMessage()}", [
-                'exception' => get_class($e),
-                'file' => $e->getFile(),
-                'line' => $e->getLine(),
-            ]);
-            return null;
-        }
-    }
-
-    /**
-     * Get transactions for a specific date range.
-     * 
-     * Fio Bank API endpoint: /periods/{token}/{date_from}/{date_to}/transactions.json
-     * Does NOT save a checkpoint. Use getLastTransactions() for automatic checkpoint management.
-     * 
-     * @param string $dateFrom Date in format YYYY-MM-DD
-     * @param string $dateTo Date in format YYYY-MM-DD
-     * @return array|null The transaction data or null if request fails
-     */
-    public function getTransactionsByDateRange(string $dateFrom, string $dateTo): ?array
-    {
-        try {
-            $url = "{$this->baseUrl}/periods/{$this->token}/{$dateFrom}/{$dateTo}/transactions.json";
-
-            Log::channel('bookings')->info("Fetching transactions from {$dateFrom} to {$dateTo} from Fio Bank");
-
-            $response = Http::timeout(10)->get($url);
-
-            if (!$response->successful()) {
-                Log::channel('bookings')->error("Fio Bank API error for date range: HTTP {$response->status()}");
-                return null;
-            }
-
-            return $response->json();
-        } catch (\Exception $e) {
-            Log::channel('bookings')->error("Fio Bank date range fetch exception: {$e->getMessage()}");
-            return null;
-        }
-    }
-
-    /**
-     * Get the minimum delay (in milliseconds) required between consecutive API requests.
-     * Fio Bank API enforces a 30-second cooldown between requests.
-     * 
-     * @return int Delay in milliseconds
-     */
-    public function getRequestDelay(): int
-    {
-        return $this->requestDelay;
-    }
-
-    /**
-     * Check if the API token is configured.
-     * 
-     * @return bool
-     */
+    /** Both the token and the start date are required, see importFrom(). */
     public function isConfigured(): bool
     {
-        return !empty($this->token);
+        return filled(config('services.fio_bank.token')) && $this->importFrom() !== null;
+    }
+
+    /**
+     * Payments before this day are never imported. There is no default on purpose: the first run
+     * would otherwise add payments again that an admin had already entered by hand.
+     */
+    public function importFrom(): ?Carbon
+    {
+        $date = (string) config('services.fio_bank.import_from');
+
+        return Carbon::hasFormat($date, 'Y-m-d') ? Carbon::parse($date)->startOfDay() : null;
+    }
+
+    /**
+     * @return list<array<string, mixed>> raw movements, keyed columnN as in the Fio documentation
+     *
+     * @throws FioBankException
+     */
+    public function transactions(CarbonInterface $from, CarbonInterface $to): array
+    {
+        $url = sprintf('%s/periods/%s/%s/%s/transactions.json', self::BASE_URL,
+            rawurlencode((string) config('services.fio_bank.token')), $from->toDateString(), $to->toDateString());
+
+        try {
+            $response = Http::timeout(20)->withoutRedirecting()->get($url);
+        } catch (ConnectionException) {
+            // Not chained: the original message contains the URL with the token.
+            throw new FioBankException('Banka neodpovídá (chyba spojení).');
+        }
+
+        if (! $response->successful()) {
+            throw new FioBankException(match ($response->status()) {
+                409 => 'Banka odmítla dotaz, protože přišel dřív než 30 sekund po předchozím (HTTP 409).',
+                500 => 'Banka vrátila chybu HTTP 500. Nejčastější příčinou je neplatný nebo prošlý token.',
+                default => "Banka vrátila chybu HTTP {$response->status()}.",
+            });
+        }
+
+        $statement = $response->json('accountStatement');
+
+        if (! is_array($statement)) {
+            throw new FioBankException('Banka vrátila odpověď v neznámém formátu.');
+        }
+
+        return array_values($statement['transactionList']['transaction'] ?? []);
     }
 }

@@ -1,22 +1,17 @@
-<!DOCTYPE html>
-<html>
+@extends('emails.layout')
 
-<head>
-    <title>Zrušení rezervace</title>
-</head>
+@section('heading', 'Vaše rezervace byla zrušena')
 
-<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
-    <h2>Dobrý den, {{ $booking->customer_name ?? '' }},</h2>
+@section('content')
+    <p>Dobrý den, {{ $booking->customer_name }},</p>
 
-    <p>informujeme Vás, že Vaše rezervace chaty byla automaticky zrušena.</p>
+    <p>Vaši rezervaci chaty Děvín jsme automaticky zrušili, protože jsme do {{ $booking->payment_due_at->format('j. n. Y') }} nedostali celou zálohu.</p>
 
-    <p>Důvodem je vypršení lhůty pro zaplacení zálohy.</p>
+    @include('emails.components.booking-summary')
 
-    @include('emails.components.booking-summary', ['hidePaymentInfo' => true])
+    @if ($booking->paid_amount > 0)
+        <p>Ohledně vrácení zaplacené částky se Vám ozveme.</p>
+    @endif
 
-    <p>Pokud máte i nadále zájem o pobyt, je nutné vytvořit rezervaci novou.</p>
-
-    <p>S pozdravem,<br>Tým správy chaty</p>
-</body>
-
-</html>
+    <p>Pokud máte o pobyt stále zájem, vytvořte si prosím <a href="{{ route('home') }}" style="color: #1a56db;">novou rezervaci</a>. Jestli jste platbu už odeslali, napište nám.</p>
+@endsection

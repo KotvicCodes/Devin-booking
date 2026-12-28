@@ -6,37 +6,29 @@ use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Settings\GeneralSettings;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class AvailabilityController extends Controller
 {
-    /**
-     * Retrieves all active bookings and global cabin rules for the public frontend.
-     * This endpoint feeds the FullCalendar display and the pricing calculator.
-     */
+    /** Feeds the public calendar and the price calculator. Everything returned here is public. */
     public function index(GeneralSettings $settings): JsonResponse
     {
-        // Fetch bookings that are currently active (pending payment or deposit paid)
-        // We ignore cancelled bookings and past bookings to optimize the query
-        $bookings = Booking::whereIn('status', ['pending', 'deposit_paid'])
+        $bookings = Booking::query()->active()
             ->where('end_date', '>=', today())
-            ->get()
-            ->map(function ($booking) {
-                // Calculate the total number of guests for this specific booking
-                $totalGuests = $booking->graduate_count + $booking->student_count + $booking->child_count + $booking->external_count;
+            ->orderBy('start_date')
+            ->toBase() // plain rows: every visitor loads this, and full models take most of the time
+            ->get(['customer_name', 'show_name_publicly', 'start_date', 'end_date', 'reserve_whole', 'status',
+                DB::raw('graduate_count + student_count + child_count + external_count AS guests')])
+            ->map(fn (object $booking) => [
+                // Published only with the guest's consent
+                'customer_name' => $booking->show_name_publicly ? $booking->customer_name : null,
+                'start_date' => $booking->start_date,
+                'end_date' => $booking->end_date,
+                'reserved_beds' => (int) $booking->guests,
+                'reserve_whole' => (bool) $booking->reserve_whole,
+                'status' => $booking->status,
+            ]);
 
-                // Return a simplified array for each booking containing only the necessary public data - safety
-                return [
-                    'id' => $booking->id,
-                    'customer_name' => $booking->customer_name,
-                    'start_date' => $booking->start_date->format('Y-m-d'),
-                    'end_date' => $booking->end_date->format('Y-m-d'),
-                    'reserved_beds' => $totalGuests,
-                    'reserve_whole' => $booking->reserve_whole,
-                    'status' => $booking->status,
-                ];
-            });
-
-        // Return the combined payload containing the global rules and the active bookings
         return response()->json([
             'cabin_rules' => [
                 'bed_capacity' => $settings->bed_capacity,
@@ -51,7 +43,7 @@ class AvailabilityController extends Controller
                 'deposit_percentage' => $settings->deposit_percentage,
                 'pending_window' => $settings->pending_window,
             ],
-            'bookings' => $bookings
+            'bookings' => $bookings,
         ]);
     }
 }

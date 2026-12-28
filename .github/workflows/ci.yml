@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  php:
+    name: PHP tests and style
+    # A pull request from this repository is already covered by its push.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the test image
+        run: docker compose -f compose.test.yaml build
+      - name: Tests
+        run: docker compose -f compose.test.yaml run --rm test
+      - name: Code style
+        if: '!cancelled()'
+        run: docker compose -f compose.test.yaml run --rm test vendor/bin/pint --test app bootstrap/app.php bootstrap/providers.php config database lang public/index.php routes tests
+      - name: Known vulnerabilities in PHP packages
+        if: '!cancelled()'
+        run: docker compose -f compose.test.yaml run --rm test composer audit --locked --abandoned=report
+
+  frontend:
+    name: Frontend tests
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:frontend
+      - name: Known vulnerabilities in npm packages
+        run: npm audit
+
+  production:
+    name: Production stack
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configure like a fresh server
+        run: |
+          set -euo pipefail
+          sed -e "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" \
+              -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$(openssl rand -hex 16)|" \
+              -e "s|^DB_ROOT_PASSWORD=.*|DB_ROOT_PASSWORD=$(openssl rand -hex 16)|" \
+              -e "s|your-domain.example|localhost|" \
+              -e "s|^MAIL_MAILER=.*|MAIL_MAILER=log|" -e "s|^LOG_LEVEL=.*|LOG_LEVEL=debug|" .env.example > .env
+      - run: docker compose build
+      - run: docker compose up -d --wait --wait-timeout 240
+      - run: bash tests/Stack/production.sh
+      - name: Logs
+        if: failure()
+        run: docker compose ps -a; docker compose logs --tail=150
+
+  development:
+    name: Development stack
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose -f compose.dev.yaml build
+      - run: docker compose -f compose.dev.yaml up -d --wait --wait-timeout 240
+      - run: bash tests/Stack/development.sh
+      - name: Logs
+        if: failure()
+        run: docker compose -f compose.dev.yaml ps -a; docker compose -f compose.dev.yaml logs --tail=150

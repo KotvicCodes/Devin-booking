@@ -1,19 +1,23 @@
 #!/bin/sh
+# web (default)     -> prepare the database, then nginx + php-fpm
+# any other command -> run it, e.g. `php artisan queue:work`
 set -e
 
-# Ensure the web/worker user owns the writable paths (needed when volumes are
-# mounted with root ownership) without granting world access. php-fpm, nginx and
-# the queue/scheduler all run as www-data, so owner+group rwX is sufficient.
-chown -R www-data:www-data storage bootstrap/cache 2>/dev/null || true
-chmod -R u=rwX,g=rwX,o= storage bootstrap/cache 2>/dev/null || true
+mkdir -p "$VIEW_COMPILED_PATH" storage/app/public storage/logs \
+    storage/framework/cache/data storage/framework/sessions storage/framework/views
 
-# Clear stale provider cache that may reference removed packages
-rm -f bootstrap/cache/packages.php
-
-# If command is passed (e.g., queue:work), run it directly
-# Otherwise run supervisord
-if [ $# -gt 0 ]; then
-    exec "$@"
-else
-    exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf
+if [ "$1" = "web" ]; then
+    # Only the web container migrates. The others wait until it is healthy.
+    php artisan migrate --force
 fi
+
+# Cached configuration would hide changes made during development.
+if [ "$APP_ENV" = "production" ]; then
+    php artisan optimize
+fi
+
+if [ "$1" = "web" ]; then
+    exec supervisord -c /etc/supervisord.conf
+fi
+
+exec "$@"

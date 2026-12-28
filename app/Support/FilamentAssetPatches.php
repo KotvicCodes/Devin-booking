@@ -5,7 +5,7 @@ namespace App\Support;
 use Illuminate\Filesystem\Filesystem;
 use RuntimeException;
 
-/** Compatibility fixes for the reviewed Filament 5.12.0 distribution. */
+/** Compatibility fixes for the reviewed Filament 5.12.7 distribution. */
 final class FilamentAssetPatches
 {
     public static function apply(): void

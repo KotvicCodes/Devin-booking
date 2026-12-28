@@ -3,51 +3,75 @@
 namespace App\Filament\Resources\BookingResource\Pages;
 
 use App\Filament\Resources\BookingResource;
-use Filament\Actions;
-use Filament\Resources\Pages\EditRecord;
+use App\Models\Booking;
+use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
-use Filament\Support\Exceptions\Halt;
+use Filament\Resources\Pages\EditRecord;
+use Livewire\Attributes\Locked;
 
 class EditBooking extends EditRecord
 {
+    use WarnsAboutOverbooking;
+
     protected static string $resource = BookingResource::class;
+
+    /**
+     * State of the database row the form was filled from. Livewire reloads $record on every
+     * request, so the record itself cannot tell that somebody changed the booking meanwhile.
+     */
+    #[Locked]
+    public string $filledFrom = '';
+
+    public function getTitle(): string
+    {
+        return 'Rezervace: '.$this->record->customer_name;
+    }
 
     protected function getHeaderActions(): array
     {
         return [
-            Actions\DeleteAction::make(),
+            BookingResource::recordPaymentAction()->after(fn () => $this->fillForm()),
+            DeleteAction::make(),
         ];
     }
 
-    // Intercepts the save action to prevent race conditions (Optimistic Locking)
+    protected function afterFill(): void
+    {
+        $this->filledFrom = $this->fingerprint();
+    }
+
+    // Without this, a form opened before a payment arrived would overwrite it with the old amount.
     protected function beforeSave(): void
     {
-        // Fetches the absolute latest timestamp directly from the database
-        $latestDatabaseTimestamp = \App\Models\Booking::where('id', $this->record->id)->value('updated_at');
-
-        // Compares the database timestamp against the timestamp loaded in the browser tab
-        if ($latestDatabaseTimestamp && $latestDatabaseTimestamp->gt($this->record->updated_at)) {
-
-            // Reload the latest data from database
-            $this->record = $this->record->fresh();
-
-            // Refresh form fields with new data
-            $this->form->fill($this->record->toArray());
-
-            Notification::make()
-                ->warning()
-                ->title('Pozor: Záznam byl mezitím změněn!')
-                ->body('Záznam byl změněn jiným uživatelem. Formulář byl aktualizován nejnovějšími daty.')
-                ->persistent()
-                ->send();
-
-            // Completely halts the save process
-            throw new Halt();
+        if ($this->fingerprint() === $this->filledFrom) {
+            return;
         }
+
+        $this->record->refresh();
+        $this->fillForm();
+
+        Notification::make()
+            ->warning()
+            ->title('Rezervace se mezitím změnila')
+            ->body('Upravil ji někdo jiný nebo přišla platba. Formulář teď ukazuje aktuální údaje, zapište prosím své změny znovu.')
+            ->persistent()
+            ->send();
+
+        $this->halt();
+    }
+
+    protected function afterSave(): void
+    {
+        $this->warnAboutOverbooking($this->record);
     }
 
     protected function getRedirectUrl(): string
     {
         return $this->getResource()::getUrl('index');
+    }
+
+    private function fingerprint(): string
+    {
+        return sha1((string) json_encode(Booking::query()->toBase()->find($this->record->getKey())));
     }
 }

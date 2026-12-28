@@ -53,9 +53,10 @@ return [
     'channels' => [
 
         'bookings' => [
-            'driver' => 'single',
+            'driver' => 'daily',
             'path' => storage_path('logs/bookings.log'),
             'level' => env('LOG_LEVEL', 'info'),
+            'days' => 90,
             'replace_placeholders' => true,
         ],
 
@@ -96,7 +97,7 @@ return [
             'handler_with' => [
                 'host' => env('PAPERTRAIL_URL'),
                 'port' => env('PAPERTRAIL_PORT'),
-                'connectionString' => 'tls://' . env('PAPERTRAIL_URL') . ':' . env('PAPERTRAIL_PORT'),
+                'connectionString' => 'tls://'.env('PAPERTRAIL_URL').':'.env('PAPERTRAIL_PORT'),
             ],
             'processors' => [PsrLogMessageProcessor::class],
         ],

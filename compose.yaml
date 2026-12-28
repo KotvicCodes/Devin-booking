@@ -1,107 +1,88 @@
+# Production stack. Configuration comes from .env (start from .env.example), see DEPLOY.md.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-app: &app
+  build: .
+  image: devin-booking-app:latest
+  env_file: .env
+  restart: always
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  volumes:
+    - storage-data:/var/www/html/storage
+  logging: *logging
+
 services:
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: devin-booking-app:latest
-    env_file:
-      - .env
-    restart: always
+    <<: *app
+    environment:
+      BACKUP_PATH: /backups
+    volumes:
+      - storage-data:/var/www/html/storage
+      # Only to check on the health page that fresh backups exist
+      - ./backups:/backups:ro
     depends_on:
       db:
         condition: service_healthy
-      meilisearch:
-        condition: service_started
-    volumes:
-      - storage-data:/var/www/html/storage
-      - vendor-data:/var/www/html/vendor
     expose:
-      - 80
+      - 8080
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+      start_interval: 2s
     deploy:
-      replicas: 1
       resources:
         limits:
-          cpus: '0.5'
-          memory: 512M
-        reservations:
-          cpus: '0.25'
-          memory: 256M
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+          cpus: '1'
+          memory: 768M
 
   queue:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: devin-booking-app:latest
-    env_file:
-      - .env
-    restart: always
+    <<: *app
+    command: php artisan queue:work --tries=3 --backoff=60 --sleep=3 --max-time=3600
+    stop_grace_period: 90s
     depends_on:
-      db:
+      app:
         condition: service_healthy
-      meilisearch:
-        condition: service_started
-    command: php artisan queue:work --tries=3 --sleep=3
-    volumes:
-      - storage-data:/var/www/html/storage
-      - vendor-data:/var/www/html/vendor
     deploy:
       resources:
         limits:
           cpus: '0.5'
           memory: 512M
-        reservations:
-          cpus: '0.25'
-          memory: 256M
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
 
   scheduler:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: devin-booking-app:latest
-    env_file:
-      - .env
-    restart: always
-    depends_on:
-      db:
-        condition: service_healthy
-      meilisearch:
-        condition: service_started
+    <<: *app
     command: php artisan schedule:work
+    environment:
+      BACKUP_PATH: /backups
     volumes:
       - storage-data:/var/www/html/storage
-      - vendor-data:/var/www/html/vendor
+      # The daily health check runs here
+      - ./backups:/backups:ro
+    depends_on:
+      app:
+        condition: service_healthy
     deploy:
       resources:
         limits:
-          cpus: '0.25'
-          memory: 256M
-        reservations:
-          cpus: '0.125'
-          memory: 128M
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+          cpus: '0.5'
+          memory: 512M
 
   db:
     image: mysql:8.0.36@sha256:a532724022429812ec797c285c1b540a644c15e248579c6bfdf12a8fbaab4964
     restart: always
     environment:
-      MYSQL_DATABASE: ${DB_DATABASE}
-      MYSQL_USER: ${DB_USERNAME}
-      MYSQL_PASSWORD: ${DB_PASSWORD}
-      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${DB_DATABASE:?}
+      MYSQL_USER: ${DB_USERNAME:?}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?}
     command: --innodb-buffer-pool-size=256M --max-connections=100 --slow-query-log=ON --long-query-time=2
     volumes:
       - db-data:/var/lib/mysql
@@ -110,85 +91,50 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+      start_period: 60s
+      start_interval: 2s
     deploy:
       resources:
         limits:
           cpus: '1'
           memory: 1G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
   backup:
-    image: mysql:8.0.36
-    env_file:
-      - .env
-    restart: always
-    depends_on:
-      db:
-        condition: service_healthy
-    volumes:
-      - ./backups:/backups
-    entrypoint: >
-      sh -c "while true; do
-        mysqldump -h db -u\"$$DB_USERNAME\" -p\"$$DB_PASSWORD\" \"$$DB_DATABASE\" |
-        gzip > /backups/backup-$(date +%F-%H%M%S).sql.gz;
-        find /backups -type f -mtime +30 -delete;
-        sleep 86400;
-      done"
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 256M
-
-  meilisearch:
-    image: getmeili/meilisearch:v1.7.3@sha256:19b825993dbe80c61eec65de7e7096cd545a09a744d8d00f3dd117185ebb36f9
+    image: mysql:8.0.36@sha256:a532724022429812ec797c285c1b540a644c15e248579c6bfdf12a8fbaab4964
     restart: always
     environment:
-      MEILI_NO_ANALYTICS: "true"
-      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+      DB_DATABASE: ${DB_DATABASE:?}
+      DB_USERNAME: ${DB_USERNAME:?}
+      MYSQL_PWD: ${DB_PASSWORD:?}
+    entrypoint: ["bash", "/backup.sh"]
+    init: true
     volumes:
-      - meilisearch-data:/meili_data
-    expose:
-      - 7700
-    healthcheck:
-      test:
-        - CMD
-        - wget
-        - '--no-verbose'
-        - '--spider'
-        - 'http://127.0.0.1:7700/health'
-      interval: 10s
-      timeout: 5s
-      retries: 3
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      app:
+        condition: service_healthy
     deploy:
       resources:
         limits:
           cpus: '0.5'
-          memory: 512M
-        reservations:
-          cpus: '0.25'
           memory: 256M
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
   caddy:
-    image: caddy:2.7.6
+    image: caddy:2-alpine
     restart: always
+    environment:
+      APP_PRIMARY_DOMAIN: ${APP_PRIMARY_DOMAIN:?}
+      LETSENCRYPT_ACCOUNT_EMAIL: ${LETSENCRYPT_ACCOUNT_EMAIL:?}
     depends_on:
-      - app
+      app:
+        condition: service_healthy
     ports:
       - "80:80"
       - "443:443"
+      - "443:443/udp"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
@@ -198,24 +144,14 @@ services:
         limits:
           cpus: '0.5'
           memory: 256M
-        reservations:
-          cpus: '0.25'
-          memory: 128M
-    logging:
-      driver: "json-file"
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *logging
 
 volumes:
   db-data:
   storage-data:
-  vendor-data:
   caddy-data:
   caddy-config:
-  meilisearch-data:
 
 networks:
   default:
     name: devin-booking-prod
-

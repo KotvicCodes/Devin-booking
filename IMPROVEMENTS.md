@@ -51,7 +51,7 @@ handling, and Fio payment import. It runs as a Docker Compose stack (`app`, `que
 | 14 | Image contents | Multi-stage build without build tools, non-root processes, no `.env` files |
 | 16 | Guests who paid could be cancelled while the bank import was down | `bookings:process-pending` waits until the import has succeeded after the deadline, and alerts admins |
 | 17 | Visitor IP addresses and guest e-mail addresses in the cache table and log | Only a keyed fingerprint of the IP address is stored, expired cache entries are deleted every night, and refused e-mails are logged without the address |
-| 18 | Nobody was told about bank payments without a matching variable symbol, and the booking was then cancelled as unpaid | Administrators get an e-mail as soon as the import finds one |
+| 18 | Nobody was told about bank payments without a matching variable symbol, and the booking was then cancelled as unpaid | Administrators get an e-mail as soon as the import finds one, and every morning while it waits |
 | 19 | Guest e-mails were given up after a mail outage of two minutes, and a retry used the old address | They are retried for over an hour and always go to the address the booking has now |
 | 20 | A long stay made the availability check take seconds while other guests waited for its lock | One pass over arrivals and departures |
 | 21 | Made-up booking links told which booking numbers exist | The signature is checked before the booking is looked up |

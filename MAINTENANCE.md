@@ -1,8 +1,9 @@
 # Maintenance
 
 The app watches itself. Every morning at 9:00 it e-mails `ADMIN_CRASH_EMAILS` when a backup is
-missing, the scheduler or the e-mail queue is stuck, or a setting is incomplete. The same
-information is in the administration under **Zdraví systému**. Run it by hand with
+missing, the scheduler or the e-mail queue is stuck, a payment waits to be assigned to a booking, or
+a setting is incomplete. The same information is in the administration under **Zdraví systému**. Run
+it by hand with
 `docker compose exec app php artisan app:check-health`.
 
 It cannot report that the whole server is down. A free uptime service that checks

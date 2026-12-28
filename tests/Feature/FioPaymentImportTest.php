@@ -76,6 +76,7 @@ class FioPaymentImportTest extends TestCase
         $this->assertDatabaseMissing('processed_transactions', ['transaction_id' => '4']); // outgoing payments are not stored
 
         // Somebody has to assign them before the unpaid booking is cancelled, but one e-mail is enough.
+        Mail::assertQueued(AdminAlertMail::class, 1);
         $this->artisan('bookings:process-fio-payments')->assertSuccessful();
         Mail::assertQueued(AdminAlertMail::class, 1);
         Mail::assertQueued(AdminAlertMail::class, fn ($mail) => str_contains($mail->render(), 'přiřadit k rezervaci: 3.'));

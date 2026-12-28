@@ -33,6 +33,7 @@ final class SystemStatus
             $oldestJob !== null && $oldestJob < now()->subMinutes(15)->timestamp ? 'Fronta stojí, e-maily hostům se neodesílají.' : null,
             $this->failedJobs() > 0 ? "Selhané úlohy: {$this->failedJobs()}. Některé e-maily hostům nejspíš neodešly." : null,
             $this->fioIsStale() ? 'Import plateb z Fio banky přes 24 hodin neproběhl.' : null,
+            $this->unmatchedPayments() > 0 ? "Platby čekající na přiřazení: {$this->unmatchedPayments()}. Najdete je v části Přijaté platby." : null,
             PaymentInstructions::accountIsConfigured() ? null : 'V Obecném nastavení chybí platné číslo účtu, hosté nedostávají platební údaje.',
             $this->settings->contact_email === '' ? 'V Obecném nastavení chybí kontaktní e-mail pro hosty.' : null,
         ]));

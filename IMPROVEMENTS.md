@@ -16,6 +16,10 @@ handling, and Fio payment import. It runs as a Docker Compose stack (`app`, `que
 - **Consent to publish the name.** The form requires it together with the consent to process
   personal data. Consent that cannot be refused is weak under GDPR, so a separate optional checkbox
   is safer. The calendar already shows "Obsazeno" for bookings without it.
+- **What user managers may do.** An account with only "Může spravovat uživatele" can give itself or
+  others every permission except super admin, including finances, which covers the bank account guests
+  pay to. It can also set the password of any administrator who is not a super admin. Give it only to
+  people you would trust with all of that, or decide that nobody may grant a permission they lack.
 - **Offsite backups (#15).** Backups are checked, private and restored in CI, but they stay on the
   same server. They need an account at some storage provider and a key for encryption.
 
@@ -47,6 +51,10 @@ handling, and Fio payment import. It runs as a Docker Compose stack (`app`, `que
 | 14 | Image contents | Multi-stage build without build tools, non-root processes, no `.env` files |
 | 16 | Guests who paid could be cancelled while the bank import was down | `bookings:process-pending` waits until the import has succeeded after the deadline, and alerts admins |
 | 17 | Visitor IP addresses and guest e-mail addresses in the cache table and log | Only a keyed fingerprint of the IP address is stored, expired cache entries are deleted every night, and refused e-mails are logged without the address |
+| 18 | Nobody was told about bank payments without a matching variable symbol, and the booking was then cancelled as unpaid | Administrators get an e-mail as soon as the import finds one, and every morning while it waits |
+| 19 | Guest e-mails were given up after a mail outage of two minutes, and a retry used the old address | They are retried for over an hour and always go to the address the booking has now |
+| 20 | A long stay made the availability check take seconds while other guests waited for its lock | One pass over arrivals and departures |
+| 21 | Made-up booking links told which booking numbers exist | The signature is checked before the booking is looked up |
 
 Meilisearch was never used and is gone.
 

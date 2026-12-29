@@ -65,6 +65,14 @@ class ProcessFioBankPayments extends Command
         $this->info("Připsáno: {$counts[FioPaymentImporter::MATCHED]}, nespárováno: {$counts[FioPaymentImporter::UNMATCHED]}, chyby: {$counts[FioPaymentImporter::FAILED]}.");
         Log::channel('bookings')->info('Fio import finished', $counts);
 
+        // Each payment is reported once, because the next run finds it already recorded.
+        if ($counts[FioPaymentImporter::UNMATCHED] > 0) {
+            AdminAlert::send('Nové platby čekají na přiřazení', [
+                "Počet plateb, které se nepodařilo přiřadit k rezervaci: {$counts[FioPaymentImporter::UNMATCHED]}.",
+                'Přiřaďte je v administraci v části Přijaté platby. Do té doby je rezervace nezaplacená a po konci lhůty se zruší.',
+            ]);
+        }
+
         if ($counts[FioPaymentImporter::FAILED] > 0) {
             AdminAlert::send('Některé platby z Fio banky se nepodařilo zapsat', [
                 "Počet plateb: {$counts[FioPaymentImporter::FAILED]}.",

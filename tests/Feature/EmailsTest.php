@@ -10,13 +10,16 @@ use App\Mail\PaymentWarning;
 use App\Mail\SystemCrashNotice;
 use App\Models\Booking;
 use App\Services\PaymentInstructions;
+use App\Services\SystemStatus;
 use App\Settings\GeneralSettings;
 use App\Support\CrashReporter;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Queue\Events\JobFailed;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Monolog\Handler\TestHandler;
@@ -100,6 +103,40 @@ class EmailsTest extends TestCase
         $silent->update(['graduate_count' => 5]);
         $silent->update(['status' => 'cancelled']);
         Mail::assertQueuedCount(3);
+    }
+
+    public function test_retried_email_goes_to_the_corrected_address(): void
+    {
+        config(['queue.default' => 'database']);
+        $booking = $this->booking(['customer_email' => 'typo@example.com']);
+        $booking->update(['customer_email' => 'right@example.com']);
+        Artisan::call('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
+
+        $messages = Mail::mailer()->getSymfonyTransport()->messages();
+        $this->assertCount(1, $messages);
+        $this->assertSame(['right@example.com'], array_map(fn ($to) => $to->getAddress(), $messages[0]->getEnvelope()->getRecipients()));
+    }
+
+    public function test_guest_email_survives_an_hour_without_the_mail_server(): void
+    {
+        config(['queue.default' => 'database', 'mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
+        $this->booking();
+        $work = fn () => Artisan::call('queue:work', ['--stop-when-empty' => true, '--sleep' => 0, '--tries' => 3, '--backoff' => 60]); // as in compose.yaml
+
+        foreach ([0, 1, 11] as $minutes) {
+            $this->travelTo(now()->addMinutes($minutes));
+            $work();
+        }
+        $this->travel(30)->minutes();
+        $this->assertSame([1, 0], [DB::table('jobs')->count(), DB::table('failed_jobs')->count()]);
+        $this->assertStringNotContainsString('Fronta stojí', implode(app(SystemStatus::class)->problems())); // waiting on purpose
+
+        config(['mail.mailers.smtp' => ['transport' => 'array']]); // the server is back
+        Mail::purge('smtp');
+        $this->travel(31)->minutes();
+        $work();
+        $this->assertCount(1, Mail::mailer('smtp')->getSymfonyTransport()->messages());
+        $this->assertSame([0, 0], [DB::table('jobs')->count(), DB::table('failed_jobs')->count()]);
     }
 
     public function test_failed_email_job_is_reported_without_guest_data(): void

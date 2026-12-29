@@ -264,13 +264,19 @@ class Booking extends Model
         // Brought back from cancellation, or its payment turned out to belong elsewhere
         $reopened = in_array($this->getOriginal('status'), [self::CANCELLED, self::DEPOSIT_PAID], true) && $this->status === self::PENDING;
 
-        if ($this->payment_due_at === null || ($reopened && $this->payment_due_at->isPast())) {
-            // A deposit due after the arrival would make no sense to the guest.
-            $this->payment_due_at = now()->addDays($settings->pending_window)->min($this->start_date->max(today()));
+        // Only the day matters; the guest has until its end.
+        $due = $this->payment_due_at?->copy()->endOfDay()->startOfSecond();
+
+        if ($due === null || ($reopened && $due->isPast())) {
+            $due = now()->addDays($settings->pending_window)->endOfDay()->startOfSecond();
         }
 
-        // Only the day matters; the guest has until its end.
-        $this->payment_due_at = $this->payment_due_at->copy()->endOfDay()->startOfSecond();
+        // A deposit due after the arrival would make no sense to the guest, no matter which of the two moved.
+        if ($this->isDirty('start_date') || $due->toDateString() !== $this->getOriginal('payment_due_at')?->toDateString()) {
+            $due = $due->min($this->start_date->max(today())->copy()->endOfDay()->startOfSecond());
+        }
+
+        $this->payment_due_at = $due;
 
         if ($this->isDirty('payment_due_at') && ! $this->isDirty('last_warning_at')) {
             $this->last_warning_at = null;

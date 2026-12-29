@@ -66,6 +66,15 @@ class OperationsTest extends TestCase
         Mail::assertSent(AdminAlertMail::class, 'admin@example.com');
     }
 
+    public function test_health_check_reminds_of_payments_that_still_wait_for_an_admin(): void
+    {
+        $payment = ProcessedTransaction::create(['transaction_id' => 'T-1', 'variable_symbol' => '', 'amount' => 500, 'status' => ProcessedTransaction::UNMATCHED]);
+        $this->artisan('app:check-health')->expectsOutputToContain('Platby čekající na přiřazení: 1.')->assertFailed();
+
+        $payment->update(['status' => ProcessedTransaction::SKIPPED]);
+        $this->artisan('app:check-health')->doesntExpectOutputToContain('Platby čekající na přiřazení');
+    }
+
     public function test_first_admin_is_created_from_the_command_line(): void
     {
         $this->artisan('app:create-admin', ['--name' => 'Test Admin', '--email' => 'new@example.com'])

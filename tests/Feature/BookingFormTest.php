@@ -139,6 +139,33 @@ class BookingFormTest extends TestCase
         $this->assertSame(0, Booking::count());
     }
 
+    public function test_second_click_does_not_book_twice_but_another_stay_can_be_booked(): void
+    {
+        $form = $this->submit();
+        $form->call('submitReservation')->assertRedirect(Booking::sole()->statusUrl());
+        $this->assertSame(1, Booking::count());
+
+        $form->set('end_date', today()->addDays(33)->toDateString())->call('submitReservation')->assertHasNoErrors();
+        $this->assertSame(2, Booking::count());
+
+        Booking::latest('id')->first()->update(['status' => 'cancelled']);
+        $form->call('submitReservation')->assertHasNoErrors();
+        $this->assertSame(3, Booking::count());
+    }
+
+    public function test_sending_again_after_a_lost_answer_does_not_book_twice(): void
+    {
+        $form = $this->filledForm();
+        $unanswered = clone $form; // the browser never learned that the booking was made
+
+        $form->call('submitReservation')->assertHasNoErrors();
+        $unanswered->call('submitReservation')->assertRedirect(Booking::sole()->statusUrl());
+
+        // Somebody else, or the same guest on a freshly opened page, still gets a booking of their own.
+        $this->submit()->assertHasNoErrors();
+        $this->assertSame(2, Booking::count());
+    }
+
     public function test_address_of_the_visitor_is_not_stored_with_the_rate_limit(): void
     {
         RateLimiter::spy();
@@ -157,6 +184,11 @@ class BookingFormTest extends TestCase
 
     private function submit(array $overrides = [])
     {
+        return $this->filledForm($overrides)->call('submitReservation');
+    }
+
+    private function filledForm(array $overrides = [])
+    {
         $fields = $overrides + [
             'start_date' => today()->addDays(30)->toDateString(),
             'end_date' => today()->addDays(32)->toDateString(),
@@ -173,7 +205,7 @@ class BookingFormTest extends TestCase
             $component->set($name, $value);
         }
 
-        return $component->call('submitReservation');
+        return $component;
     }
 
     private function existingBooking(array $attributes): Booking

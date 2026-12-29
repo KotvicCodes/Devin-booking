@@ -95,7 +95,7 @@ Access control is based on boolean flags on the `users` table:
 - `is_super_admin`
 - `can_manage_users`
 - `can_view_bookings`
-- `can_edit_bookings`
+- `can_edit_bookings` (includes viewing)
 - `can_manage_financials`
 
 These are enforced through Laravel policies. Super admins bypass the checks.
@@ -138,8 +138,9 @@ Email templates live in `resources/views/emails/`.
 
 - `App\Observers\BookingObserver` queues booking confirmation and update emails after commit.
 - `bookings:process-pending` reminds guests 3 days and 1 day before the deadline and cancels unpaid bookings at noon after it. It never cancels a stay that has already started, and it waits while the bank import is behind.
-- `bookings:process-fio-payments` imports payments from Fio banka and adds them to bookings by variable symbol. It is off until a token and a start date are set.
+- `bookings:process-fio-payments` imports payments from Fio banka and adds them to bookings by variable symbol. Admins get an e-mail about payments it cannot match. It is off until a token and a start date are set.
 - Processed bank transactions are stored in `processed_transactions` to prevent duplicates.
+- E-mails are retried after 1 minute, 10 minutes and 1 hour when the mail server refuses them, and guest e-mails always go to the current address of the booking.
 - Failed queue jobs and production exceptions can send crash notices to `ADMIN_CRASH_EMAILS`.
 
 ## Scheduled Tasks

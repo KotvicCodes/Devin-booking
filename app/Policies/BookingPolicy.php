@@ -23,10 +23,11 @@ class BookingPolicy
 
     /**
      * Determines if the user is allowed to see the list or calendar of bookings.
+     * Editing includes viewing: every admin page of a booking also asks for this permission.
      */
     public function viewAny(User $user): bool
     {
-        return $user->can_view_bookings;
+        return $user->can_view_bookings || $user->can_edit_bookings;
     }
 
     /**
@@ -34,7 +35,7 @@ class BookingPolicy
      */
     public function view(User $user, Booking $booking): bool
     {
-        return $user->can_view_bookings;
+        return $user->can_view_bookings || $user->can_edit_bookings;
     }
 
     /**

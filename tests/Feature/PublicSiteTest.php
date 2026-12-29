@@ -64,6 +64,7 @@ class PublicSiteTest extends TestCase
         $other = $this->makeBooking(['start_date' => today()->addDays(10), 'end_date' => today()->addDays(12)]);
 
         $this->get("/rezervace/{$booking->id}")->assertForbidden();
+        $this->get('/rezervace/999999')->assertForbidden(); // the same answer, so it does not tell which bookings exist
         $this->get(str_replace("/rezervace/{$booking->id}", "/rezervace/{$other->id}", $booking->statusUrl()))->assertForbidden();
 
         $this->get($booking->statusUrl())->assertOk()

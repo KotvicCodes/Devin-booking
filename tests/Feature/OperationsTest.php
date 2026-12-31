@@ -80,7 +80,7 @@ class OperationsTest extends TestCase
     {
         $message = 'Import plateb z Fio banky neběží';
 
-        foreach ([['token', null], ['token', '1. 1. 2027'], [null, '2027-01-01']] as [$token, $from]) {
+        foreach ([['token', null], ['token', '1. 1. 2027'], ['token', '2027-02-30'], [null, '2027-01-01']] as [$token, $from]) {
             config(['services.fio_bank' => ['token' => $token, 'import_from' => $from]]);
             $this->artisan('app:check-health')->expectsOutputToContain($message)->assertFailed();
         }

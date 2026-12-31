@@ -39,7 +39,13 @@ class FioBankApiClient
     {
         $date = (string) config('services.fio_bank.import_from');
 
-        return Carbon::hasFormat($date, 'Y-m-d') ? Carbon::parse($date)->startOfDay() : null;
+        if (! Carbon::hasFormat($date, 'Y-m-d')) {
+            return null;
+        }
+
+        $from = Carbon::parse($date)->startOfDay();
+
+        return $from->toDateString() === $date ? $from : null; // February 30 would quietly become March 2
     }
 
     /**

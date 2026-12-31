@@ -172,6 +172,24 @@ class AdminWorkflowTest extends TestCase
         $this->assertSame(['cancelled', 0], [$booking->fresh()->status, $booking->fresh()->total_price]);
     }
 
+    public function test_zero_price_corrected_before_saving_does_not_mark_the_deposit_as_paid(): void
+    {
+        $this->actingAs($this->superAdmin());
+
+        Livewire::test(CreateBooking::class)
+            ->fillForm([
+                'customer_name' => 'Test Guest',
+                'start_date' => today()->addDays(5)->toDateString(),
+                'end_date' => today()->addDays(7)->toDateString(),
+                'graduate_count' => 1,
+            ])
+            ->set('data.total_price', '0')->assertNotified('Bezplatná rezervace')
+            ->set('data.total_price', '5000')
+            ->call('create')->assertHasNoFormErrors();
+
+        $this->assertSame(['pending', 1000, 0], [Booking::sole()->status, Booking::sole()->deposit_amount, Booking::sole()->paid_amount]);
+    }
+
     public function test_super_admin_cannot_remove_their_own_flag(): void
     {
         $super = $this->superAdmin();

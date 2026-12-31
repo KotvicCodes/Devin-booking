@@ -238,7 +238,7 @@ class Booking extends Model
             $this->deposit_is_manual = false;
         } elseif ($this->isDirty('deposit_amount')) {
             $this->deposit_is_manual = $this->deposit_amount !== $automatic;
-        } elseif (! $this->deposit_is_manual && $this->isDirty('total_price') && $this->status !== self::DEPOSIT_PAID) {
+        } elseif (! $this->deposit_is_manual && $this->isDirty('total_price') && ($this->status !== self::DEPOSIT_PAID || $this->wasFree())) {
             $this->deposit_amount = $automatic;
         }
 
@@ -256,7 +256,15 @@ class Booking extends Model
             $this->status = self::DEPOSIT_PAID; // also free bookings and bookings without a deposit
         } elseif ($this->exists && ! $this->isDirty('status') && $this->paid_amount < (int) $this->getOriginal('paid_amount')) {
             $this->status = self::PENDING; // a payment was corrected or returned
+        } elseif ($this->wasFree() && ! $this->isDirty('status')) {
+            $this->status = self::PENDING; // confirmed only because there was nothing to pay
         }
+    }
+
+    /** A free booking that has just got a price. */
+    private function wasFree(): bool
+    {
+        return $this->exists && (int) $this->getOriginal('total_price') === 0 && $this->total_price > 0;
     }
 
     private function applyDeadline(GeneralSettings $settings): void

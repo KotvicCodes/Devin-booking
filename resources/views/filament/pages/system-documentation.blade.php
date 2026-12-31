@@ -126,7 +126,8 @@
                     <ul>
                         <li>pokud nastavíte celkovou cenu na 0 Kč a opustíte pole,</li>
                         <li>systém zobrazí varování,</li>
-                        <li>stav se přepne na <strong>Záloha zaplacena</strong> a hlídání plateb se vypne.</li>
+                        <li>po uložení se stav přepne na <strong>Záloha zaplacena</strong> a hlídání plateb se vypne,</li>
+                        <li>když bezplatné rezervaci cenu později nastavíte, vrátí se na <strong>Nezaplaceno</strong> a spočítá se záloha.</li>
                     </ul>
                 </li>
             </ul>

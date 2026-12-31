@@ -15,11 +15,13 @@ use App\Settings\GeneralSettings;
 use App\Support\CrashReporter;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Monolog\Handler\TestHandler;
@@ -160,6 +162,23 @@ class EmailsTest extends TestCase
 
             return str_contains($html, "rezervace č. {$booking->id}") && ! str_contains($html, 'guest@example.com') && ! str_contains($html, 'Test Guest');
         });
+    }
+
+    public function test_email_that_will_be_tried_again_is_not_a_crash(): void
+    {
+        Cache::store('file')->flush();
+        config(['queue.default' => 'database', 'mail.crash_emails' => ['admin@example.com'], 'mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
+        $this->booking();
+        $this->app->detectEnvironment(fn () => 'production');
+        $sending = [];
+        Event::listen(MessageSending::class, function (MessageSending $event) use (&$sending) {
+            $sending[] = $event->message->getTo()[0]->getAddress();
+        });
+
+        Artisan::call('queue:work', ['--once' => true, '--sleep' => 0]);
+
+        $this->assertSame(['guest@example.com'], $sending);
+        $this->assertSame(1, DB::table('jobs')->count());
     }
 
     public function test_refused_email_is_logged_without_the_address(): void

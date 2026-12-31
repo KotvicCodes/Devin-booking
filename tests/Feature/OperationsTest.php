@@ -6,6 +6,7 @@ use App\Filament\Resources\BookingResource\Pages\EditBooking;
 use App\Filament\Resources\BookingResource\Pages\ListBookings;
 use App\Mail\AdminAlertMail;
 use App\Mail\DepositFullReceived;
+use App\Mail\SystemCrashNotice;
 use App\Models\Booking;
 use App\Models\ProcessedTransaction;
 use App\Models\User;
@@ -73,6 +74,21 @@ class OperationsTest extends TestCase
 
         $payment->update(['status' => ProcessedTransaction::SKIPPED]);
         $this->artisan('app:check-health')->doesntExpectOutputToContain('Platby čekající na přiřazení');
+    }
+
+    public function test_scheduled_health_check_that_finds_problems_is_not_a_crash(): void
+    {
+        Cache::store('file')->flush();
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->travelTo(today()->setTime(9, 0));
+
+        // The check runs in a process of its own, without a backup, so it ends with an error code.
+        $this->artisan('schedule:run')->expectsOutputToContain('app:check-health')->assertSuccessful();
+        Mail::assertNotSent(SystemCrashNotice::class);
+
+        // Other scheduled commands have no other way to tell.
+        report(new RuntimeException("Scheduled command ['artisan' bookings:process-pending] failed with exit code [1]."));
+        Mail::assertSent(SystemCrashNotice::class, 1);
     }
 
     public function test_first_admin_is_created_from_the_command_line(): void

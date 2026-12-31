@@ -140,6 +140,19 @@ class EmailsTest extends TestCase
         }
     }
 
+    public function test_corrected_address_of_a_cancelled_booking_gets_the_cancellation(): void
+    {
+        $booking = $this->booking(['customer_email' => 'typo@example.com']);
+        $booking->fresh()->update(['status' => Booking::CANCELLED]);
+        Mail::fake();
+
+        $booking->fresh()->update(['admin_notes' => 'Volal host.']);
+        $booking->fresh()->update(['customer_email' => 'right@example.com']);
+
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(BookingCancelled::class, fn ($mail) => $mail->hasTo('right@example.com'));
+    }
+
     public function test_guest_email_survives_an_hour_without_the_mail_server(): void
     {
         config(['queue.default' => 'database', 'mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);

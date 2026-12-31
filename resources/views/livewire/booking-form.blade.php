@@ -1,5 +1,7 @@
 <div x-data="bookingManager" class="w-full">
-    <form wire:submit="submitReservation" class="space-y-8">
+    {{-- Without autocomplete="off" the browser refills the fields after a reload or the back button, but
+         Livewire does not know about it and refuses a form that looks complete. Autofill still works. --}}
+    <form wire:submit="submitReservation" autocomplete="off" class="space-y-8">
         @error('throttle')
             <div class="p-4 text-sm text-fg-danger-strong dark:text-red-400 bg-danger-soft dark:bg-red-900/20 border border-danger-subtle dark:border-red-900/40 rounded-base">
                 {{ $message }}
@@ -50,14 +52,15 @@
                     <svg class="w-5 h-5 mr-3 text-brand dark:text-blue-400 shrink-0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
                     </svg>
-                    <span>Maximální ubytovací kapacita chaty je omezena<span x-show="rules.bed_capacity !== undefined"> na <strong x-text="rules.bed_capacity"></strong> osob</span>.</span>
+                    <span>Maximální ubytovací kapacita chaty je omezena<span x-show="loaded"> na <strong x-text="rules.bed_capacity"></strong> osob</span>.</span>
                 </div>
 
-                <div class="flex items-start">
+                <!-- Without a deposit there is no deadline and nothing gets cancelled -->
+                <div x-show="loaded && rules.deposit_percentage > 0" x-cloak class="flex items-start">
                     <svg class="w-5 h-5 mr-3 text-brand dark:text-blue-400 shrink-0" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline>
                     </svg>
-                    <span>Splatnost rezervace je <strong x-text="paymentWindowText"></strong> od jejího vytvoření, nejpozději však v den příjezdu. Prosíme o včasnou úhradu zálohy<span x-show="rules.deposit_percentage"> ve výši <strong x-text="rules.deposit_percentage + '%'"></strong> z celkové částky</span>, v opačném případě bude rezervace automaticky stornována.</span>
+                    <span>Splatnost rezervace je <strong x-text="paymentWindowText"></strong> od jejího vytvoření, nejpozději však v den příjezdu. Prosíme o včasnou úhradu zálohy ve výši <strong x-text="rules.deposit_percentage + '%'"></strong> z celkové částky, v opačném případě bude rezervace automaticky stornována.</span>
                 </div>
 
                 <div class="flex items-start">

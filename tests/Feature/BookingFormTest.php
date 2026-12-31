@@ -175,6 +175,13 @@ class BookingFormTest extends TestCase
         RateLimiter::shouldHaveReceived('hit')->twice()->withArgs(fn (string $key) => ! str_contains($key, '127.0.0.1'));
     }
 
+    public function test_browser_does_not_refill_the_form_behind_the_back_of_livewire(): void
+    {
+        Livewire::test(BookingForm::class)
+            ->assertSeeHtml('<form wire:submit="submitReservation" autocomplete="off"')
+            ->assertSeeHtml('autocomplete="name"');
+    }
+
     public function test_privacy_policy_is_linked_next_to_its_consent(): void
     {
         app(GeneralSettings::class)->fill(['privacy_policy_url' => 'https://example.com/soukromi'])->save();

@@ -238,7 +238,10 @@ class Booking extends Model
             $this->deposit_is_manual = false;
         } elseif ($this->isDirty('deposit_amount')) {
             $this->deposit_is_manual = $this->deposit_amount !== $automatic;
-        } elseif (! $this->deposit_is_manual && $this->isDirty('total_price') && ($this->status !== self::DEPOSIT_PAID || $this->wasFree())) {
+        } elseif ($this->wasFree()) {
+            $this->deposit_amount = $automatic; // a deposit set by hand was lost when the stay became free
+            $this->deposit_is_manual = false;
+        } elseif (! $this->deposit_is_manual && $this->isDirty('total_price') && $this->status !== self::DEPOSIT_PAID) {
             $this->deposit_amount = $automatic;
         }
 

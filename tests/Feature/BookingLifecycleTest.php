@@ -174,7 +174,15 @@ class BookingLifecycleTest extends TestCase
         $paid = $this->booking(['total_price' => 0, 'paid_amount' => 1000]);
         $paid->fresh()->update(['total_price' => 5000]);
 
+        $manual = $this->booking(['total_price' => 5000, 'deposit_amount' => 2000]);
+        $manual->fresh()->update(['total_price' => 0]);
+        $manual->fresh()->update(['total_price' => 5000]);
+        $chosen = $this->booking(['total_price' => 0]);
+        $chosen->fresh()->update(['total_price' => 5000, 'deposit_amount' => 3000]);
+
         $this->assertSame(['pending', 1000], [$free->fresh()->status, $free->fresh()->deposit_amount]);
+        $this->assertSame(['pending', 1000], [$manual->fresh()->status, $manual->fresh()->deposit_amount]);
+        $this->assertSame(['pending', 3000], [$chosen->fresh()->status, $chosen->fresh()->deposit_amount]);
         $this->assertSame(['deposit_paid', 1000], [$paid->fresh()->status, $paid->fresh()->deposit_amount]);
     }
 

@@ -32,6 +32,7 @@ final class SystemStatus
             $scheduler === null || $scheduler->lt(now()->subMinutes(10)) ? 'Plánovač úloh neběží, nechodí upomínky ani platby z banky.' : null,
             $oldestJob !== null && $oldestJob < now()->subMinutes(15)->timestamp ? 'Fronta stojí, e-maily hostům se neodesílají.' : null,
             $this->failedJobs() > 0 ? "Selhané úlohy: {$this->failedJobs()}. Některé e-maily hostům nejspíš neodešly." : null,
+            $this->fio->isMisconfigured() ? 'Import plateb z Fio banky neběží. V souboru .env chybí FIO_BANK_API_TOKEN, nebo FIO_BANK_IMPORT_FROM není datum ve tvaru RRRR-MM-DD.' : null,
             $this->fioIsStale() ? 'Import plateb z Fio banky přes 24 hodin neproběhl.' : null,
             $this->unmatchedPayments() > 0 ? "Platby čekající na přiřazení: {$this->unmatchedPayments()}. Najdete je v části Přijaté platby." : null,
             PaymentInstructions::accountIsConfigured() ? null : 'V Obecném nastavení chybí platné číslo účtu, hosté nedostávají platební údaje.',

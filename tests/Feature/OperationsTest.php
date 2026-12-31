@@ -76,6 +76,21 @@ class OperationsTest extends TestCase
         $this->artisan('app:check-health')->doesntExpectOutputToContain('Platby čekající na přiřazení');
     }
 
+    public function test_health_check_tells_that_the_bank_import_is_set_up_wrong(): void
+    {
+        $message = 'Import plateb z Fio banky neběží';
+
+        foreach ([['token', null], ['token', '1. 1. 2027'], [null, '2027-01-01']] as [$token, $from]) {
+            config(['services.fio_bank' => ['token' => $token, 'import_from' => $from]]);
+            $this->artisan('app:check-health')->expectsOutputToContain($message)->assertFailed();
+        }
+
+        foreach ([[null, null], ['', ''], ['token', '2027-01-01']] as [$token, $from]) {
+            config(['services.fio_bank' => ['token' => $token, 'import_from' => $from]]);
+            $this->artisan('app:check-health')->doesntExpectOutputToContain($message);
+        }
+    }
+
     public function test_scheduled_health_check_that_finds_problems_is_not_a_crash(): void
     {
         Cache::store('file')->flush();

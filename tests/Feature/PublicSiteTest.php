@@ -124,6 +124,11 @@ class PublicSiteTest extends TestCase
         $this->assertNotNull($session);
         $this->assertSame([null, null], [$session->ip_address, $session->user_agent]);
 
+        // A session from before the upgrade loses them with the next request.
+        DB::table('sessions')->update(['ip_address' => '203.0.113.9', 'user_agent' => 'Recognisable Browser']);
+        $this->withCredentials()->withCookie(config('session.cookie'), $session->id)->get($url)->assertOk();
+        $this->assertSame([[null, null]], DB::table('sessions')->get()->map(fn ($row) => [$row->ip_address, $row->user_agent])->all());
+
         // Rate limits end up in the same database.
         foreach (['availability', 'booking-status'] as $limiter) {
             $limit = RateLimiter::limiter($limiter)(Request::create('/', server: $visitor));

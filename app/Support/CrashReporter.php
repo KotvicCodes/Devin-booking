@@ -37,11 +37,22 @@ final class CrashReporter
         });
 
         // Laravel would log the SQL together with its values, which are names, e-mails and phones.
-        $exceptions->reportable(function (QueryException $e): bool {
+        // A query that fails inside a template comes wrapped in another exception with the same text.
+        $exceptions->reportable(function (Throwable $e): ?bool {
+            $query = $e;
+
+            while ($query && ! $query instanceof QueryException) {
+                $query = $query->getPrevious();
+            }
+
+            if (! $query) {
+                return null;
+            }
+
             Log::error('Database query failed', [
-                'sqlstate' => $e->getCode(),
-                'sql' => $e->getSql(),
-                'at' => self::location($e),
+                'sqlstate' => $query->getCode(),
+                'sql' => $query->getSql(),
+                'at' => self::location($query),
             ]);
 
             return false;

@@ -19,11 +19,14 @@ use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\View\ViewException;
+use Monolog\Formatter\LineFormatter;
 use Monolog\Handler\TestHandler;
 use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportException;
@@ -191,6 +194,23 @@ class EmailsTest extends TestCase
         $this->assertCount(1, $log->getRecords());
         $this->assertStringContainsString('"550": <[e-mail]> user unknown', $log->getRecords()[0]->context['reason']);
         $this->assertStringNotContainsString('guest@example.com', json_encode($log->getRecords()));
+    }
+
+    public function test_failed_query_is_logged_without_its_values_even_from_a_template(): void
+    {
+        $log = new TestHandler;
+        Log::getLogger()->pushHandler($log);
+
+        try {
+            Blade::render('{{ DB::select("select * from missing_table where customer_email = ?", ["guest@example.com"]) }}');
+            $this->fail('The query must fail.');
+        } catch (ViewException $exception) {
+            report($exception);
+        }
+
+        $this->assertCount(1, $log->getRecords());
+        $this->assertSame('select * from missing_table where customer_email = ?', $log->getRecords()[0]->context['sql']);
+        $this->assertStringNotContainsString('guest@example.com', (new LineFormatter)->format($log->getRecords()[0]));
     }
 
     private function booking(array $attributes = []): Booking

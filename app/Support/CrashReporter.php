@@ -83,7 +83,7 @@ final class CrashReporter
         );
     }
 
-    private static function notify(Throwable $e, string $source, ?string $action = null): void
+    public static function notify(Throwable $e, string $source, ?string $action = null): void
     {
         try {
             $recipients = config('mail.crash_emails');

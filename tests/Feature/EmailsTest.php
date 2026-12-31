@@ -12,6 +12,7 @@ use App\Models\Booking;
 use App\Services\PaymentInstructions;
 use App\Services\SystemStatus;
 use App\Settings\GeneralSettings;
+use App\Support\AdminAlert;
 use App\Support\CrashReporter;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -151,6 +152,19 @@ class EmailsTest extends TestCase
 
         Mail::assertQueuedCount(1);
         Mail::assertQueued(BookingCancelled::class, fn ($mail) => $mail->hasTo('right@example.com'));
+    }
+
+    public function test_alert_that_cannot_be_queued_is_replaced_by_a_crash_notice(): void
+    {
+        Cache::store('file')->flush();
+        config(['queue.default' => 'database', 'queue.connections.database.table' => 'missing', 'mail.crash_emails' => ['admin@example.com']]);
+
+        AdminAlert::send('Import selhal', ['Banka neodpovídá.'], onceKey: 'test');
+
+        $messages = Mail::mailer()->getSymfonyTransport()->messages();
+        $this->assertCount(1, $messages);
+        $this->assertStringContainsString('Neodeslané upozornění: Import selhal', $messages[0]->getOriginalMessage()->getSubject());
+        $this->assertFalse(Cache::has('admin-alert:test')); // the next run may try again
     }
 
     public function test_guest_email_survives_an_hour_without_the_mail_server(): void

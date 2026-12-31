@@ -118,8 +118,26 @@ class EmailsTest extends TestCase
         Artisan::call('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
 
         $messages = Mail::mailer()->getSymfonyTransport()->messages();
-        $this->assertCount(1, $messages);
-        $this->assertSame(['right@example.com'], array_map(fn ($to) => $to->getAddress(), $messages[0]->getEnvelope()->getRecipients()));
+        $this->assertCount(2, $messages); // the waiting confirmation and the current state of the booking
+        foreach ($messages as $message) {
+            $this->assertSame(['right@example.com'], array_map(fn ($to) => $to->getAddress(), $message->getEnvelope()->getRecipients()));
+        }
+    }
+
+    public function test_guest_with_a_corrected_or_added_address_gets_the_payment_details(): void
+    {
+        $typo = $this->booking(['customer_email' => 'typo@example.com']);
+        $missing = $this->booking(['customer_email' => null]);
+        Mail::fake();
+
+        $typo->fresh()->update(['customer_email' => 'right@example.com']);
+        $missing->fresh()->update(['customer_email' => 'added@example.com', 'send_confirmation_email' => true]);
+        $typo->fresh()->update(['customer_email' => null]);
+
+        Mail::assertQueuedCount(2);
+        foreach (['right@example.com', 'added@example.com'] as $address) {
+            Mail::assertQueued(BookingUpdated::class, fn ($mail) => $mail->hasTo($address) && str_contains($mail->render(), '19-2000145399/0800'));
+        }
     }
 
     public function test_guest_email_survives_an_hour_without_the_mail_server(): void

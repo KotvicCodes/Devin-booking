@@ -18,6 +18,7 @@
                     e-mail:
                     <ul>
                         <li>při změně termínu, hostů, ceny nebo lhůty přijde zákazníkovi e-mail se změnou,</li>
+                        <li>po opravě nebo doplnění e-mailu přijde na novou adresu aktuální stav rezervace i s platebními údaji,</li>
                         <li>při zrušení rezervace přijde e-mail o zrušení,</li>
                         <li>při částečné platbě dostane e-mail s informací o doplatku,</li>
                         <li>při zaplacení zálohy dostane potvrzení o přijetí platby.</li>

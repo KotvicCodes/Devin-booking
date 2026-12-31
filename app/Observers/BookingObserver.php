@@ -21,6 +21,7 @@ class BookingObserver
     private const ANNOUNCED = [
         'status', 'start_date', 'end_date', 'total_price', 'deposit_amount', 'payment_due_at', 'reserve_whole',
         'graduate_count', 'student_count', 'child_count', 'external_count', 'dog_count',
+        'customer_email', // nothing sent to the old address may have reached the guest
     ];
 
     public function created(Booking $booking): void

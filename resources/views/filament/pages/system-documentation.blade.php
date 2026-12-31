@@ -18,6 +18,7 @@
                     e-mail:
                     <ul>
                         <li>při změně termínu, hostů, ceny nebo lhůty přijde zákazníkovi e-mail se změnou,</li>
+                        <li>po opravě nebo doplnění e-mailu přijde na novou adresu aktuální stav rezervace i s platebními údaji,</li>
                         <li>při zrušení rezervace přijde e-mail o zrušení,</li>
                         <li>při částečné platbě dostane e-mail s informací o doplatku,</li>
                         <li>při zaplacení zálohy dostane potvrzení o přijetí platby.</li>
@@ -109,7 +110,7 @@
                         <li>výše požadované zálohy se počítá podle procenta v Obecném nastavení,</li>
                         <li>hotovost a platby bez automatického importu zapisujte tlačítkem <strong>Zapsat platbu</strong>, částka se přičte k už zaplacené,</li>
                         <li>platby stažené z Fio banky ručně nezapisujte, započítaly by se dvakrát,</li>
-                        <li>platby bez správného variabilního symbolu najdete v části <strong>Přijaté platby</strong>, kde je přiřadíte k rezervaci,</li>
+                        <li>platby bez správného variabilního symbolu najdete v části <strong>Přijaté platby</strong>, kde je přiřadíte k rezervaci. U platby v jiné měně zadáte částku v korunách,</li>
                         <li>jakmile tato částka dosáhne požadovaného minima, stav se automaticky změní na
                             <strong>Záloha zaplacena</strong>.
                         </li>
@@ -126,7 +127,8 @@
                     <ul>
                         <li>pokud nastavíte celkovou cenu na 0 Kč a opustíte pole,</li>
                         <li>systém zobrazí varování,</li>
-                        <li>stav se přepne na <strong>Záloha zaplacena</strong> a hlídání plateb se vypne.</li>
+                        <li>po uložení se stav přepne na <strong>Záloha zaplacena</strong> a hlídání plateb se vypne,</li>
+                        <li>když bezplatné rezervaci cenu později nastavíte, vrátí se na <strong>Nezaplaceno</strong> a spočítá se záloha.</li>
                     </ul>
                 </li>
             </ul>

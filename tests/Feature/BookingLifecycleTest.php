@@ -167,6 +167,25 @@ class BookingLifecycleTest extends TestCase
         Mail::assertQueued(BookingUpdated::class, 1);
     }
 
+    public function test_free_booking_that_gets_a_price_waits_for_its_deposit(): void
+    {
+        $free = $this->booking(['total_price' => 0]);
+        $free->fresh()->update(['total_price' => 5000]);
+        $paid = $this->booking(['total_price' => 0, 'paid_amount' => 1000]);
+        $paid->fresh()->update(['total_price' => 5000]);
+
+        $manual = $this->booking(['total_price' => 5000, 'deposit_amount' => 2000]);
+        $manual->fresh()->update(['total_price' => 0]);
+        $manual->fresh()->update(['total_price' => 5000]);
+        $chosen = $this->booking(['total_price' => 0]);
+        $chosen->fresh()->update(['total_price' => 5000, 'deposit_amount' => 3000]);
+
+        $this->assertSame(['pending', 1000], [$free->fresh()->status, $free->fresh()->deposit_amount]);
+        $this->assertSame(['pending', 1000], [$manual->fresh()->status, $manual->fresh()->deposit_amount]);
+        $this->assertSame(['pending', 3000], [$chosen->fresh()->status, $chosen->fresh()->deposit_amount]);
+        $this->assertSame(['deposit_paid', 1000], [$paid->fresh()->status, $paid->fresh()->deposit_amount]);
+    }
+
     public function test_removing_a_wrong_payment_brings_back_the_deadline_with_time_to_pay(): void
     {
         $booking = $this->booking(['start_date' => today()->addDays(90), 'end_date' => today()->addDays(92)]);

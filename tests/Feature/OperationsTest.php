@@ -6,6 +6,7 @@ use App\Filament\Resources\BookingResource\Pages\EditBooking;
 use App\Filament\Resources\BookingResource\Pages\ListBookings;
 use App\Mail\AdminAlertMail;
 use App\Mail\DepositFullReceived;
+use App\Mail\SystemCrashNotice;
 use App\Models\Booking;
 use App\Models\ProcessedTransaction;
 use App\Models\User;
@@ -75,6 +76,36 @@ class OperationsTest extends TestCase
         $this->artisan('app:check-health')->doesntExpectOutputToContain('Platby čekající na přiřazení');
     }
 
+    public function test_health_check_tells_that_the_bank_import_is_set_up_wrong(): void
+    {
+        $message = 'Import plateb z Fio banky neběží';
+
+        foreach ([['token', null], ['token', '1. 1. 2027'], ['token', '2027-02-30'], [null, '2027-01-01']] as [$token, $from]) {
+            config(['services.fio_bank' => ['token' => $token, 'import_from' => $from]]);
+            $this->artisan('app:check-health')->expectsOutputToContain($message)->assertFailed();
+        }
+
+        foreach ([[null, null], ['', ''], ['token', '2027-01-01']] as [$token, $from]) {
+            config(['services.fio_bank' => ['token' => $token, 'import_from' => $from]]);
+            $this->artisan('app:check-health')->doesntExpectOutputToContain($message);
+        }
+    }
+
+    public function test_scheduled_health_check_that_finds_problems_is_not_a_crash(): void
+    {
+        Cache::store('file')->flush();
+        $this->app->detectEnvironment(fn () => 'production');
+        $this->travelTo(today()->setTime(9, 0));
+
+        // The check runs in a process of its own, without a backup, so it ends with an error code.
+        $this->artisan('schedule:run')->expectsOutputToContain('app:check-health')->assertSuccessful();
+        Mail::assertNotSent(SystemCrashNotice::class);
+
+        // Other scheduled commands have no other way to tell.
+        report(new RuntimeException("Scheduled command ['artisan' bookings:process-pending] failed with exit code [1]."));
+        Mail::assertSent(SystemCrashNotice::class, 1);
+    }
+
     public function test_first_admin_is_created_from_the_command_line(): void
     {
         $this->artisan('app:create-admin', ['--name' => 'Test Admin', '--email' => 'new@example.com'])
@@ -133,6 +164,23 @@ class OperationsTest extends TestCase
             // Changing the schema commits the test transaction, so clean up by hand.
             DB::table('bookings')->delete();
             $migration->up();
+        }
+    }
+
+    public function test_upgrade_recognises_waiting_payments_in_another_currency(): void
+    {
+        $migration = require database_path('migrations/2026_12_31_000000_add_currency_to_processed_transactions_table.php');
+
+        try {
+            $migration->down();
+            foreach (['T-1' => 'Platba je v jiné měně (EUR).', 'T-2' => 'Platba nemá variabilní symbol.', 'T-3' => null] as $id => $note) {
+                DB::table('processed_transactions')->insert(['transaction_id' => $id, 'variable_symbol' => '', 'amount' => 50, 'status' => 'unmatched', 'notes' => $note]);
+            }
+            $migration->up();
+
+            $this->assertSame(['EUR', 'CZK', 'CZK'], DB::table('processed_transactions')->orderBy('transaction_id')->pluck('currency')->all());
+        } finally {
+            DB::table('processed_transactions')->delete(); // changing the schema commits the test transaction
         }
     }
 

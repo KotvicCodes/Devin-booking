@@ -18,10 +18,12 @@ final class AdminAlert
      */
     public static function send(string $subject, array $lines, ?string $onceKey = null, int $hours = 6, bool $skipQueue = false): void
     {
+        $lock = $onceKey ? "admin-alert:{$onceKey}" : null;
+
         try {
             $recipients = config('mail.crash_emails');
 
-            if (empty($recipients) || ($onceKey && ! Cache::add("admin-alert:{$onceKey}", true, now()->addHours($hours)))) {
+            if (empty($recipients) || ($lock && ! Cache::add($lock, true, now()->addHours($hours)))) {
                 return;
             }
 
@@ -29,6 +31,11 @@ final class AdminAlert
             $skipQueue ? Mail::to($recipients)->send($mail) : Mail::to($recipients)->queue($mail);
         } catch (Throwable $e) {
             Log::error('Admin alert could not be sent', ['exception' => $e::class]);
+
+            // Nobody else reports the problem, so say at least that something is wrong. This way needs no
+            // database, and the full alert may try again next time.
+            CrashReporter::notify($e, "Neodeslané upozornění: {$subject}");
+            rescue(fn () => $lock && Cache::forget($lock), report: false);
         }
     }
 }

@@ -11,6 +11,8 @@ class SystemHealthDashboard extends Page
 
     protected static ?string $navigationLabel = 'Zdraví systému';
 
+    protected static ?string $title = 'Zdraví systému';
+
     protected ?string $heading = 'Přehled zdraví systému';
 
     protected static string|\UnitEnum|null $navigationGroup = 'Správa';

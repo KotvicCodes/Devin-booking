@@ -175,10 +175,10 @@ class BookingResource extends Resource
                             ->nullable()
                             ->helperText('Prázdné pole = výpočet podle ceníku. Zadaná částka má přednost.')
                             ->live(onBlur: true)
-                            ->afterStateUpdated(function (Get $get, Set $set, $state) {
+                            ->afterStateUpdated(function (Get $get, $state) {
+                                // The model changes the status when the booking is saved. Changing it here
+                                // would leave the booking paid when the admin corrects the price before saving.
                                 if (($state === '0' || $state === 0) && $get('status') !== Booking::CANCELLED) {
-                                    $set('status', Booking::DEPOSIT_PAID);
-
                                     Notification::make()
                                         ->title('Bezplatná rezervace')
                                         ->body('Cena byla nastavena na 0 Kč. Tato rezervace bude automaticky označena jako "Záloha zaplacena" a nebude u ní sledována splatnost.')

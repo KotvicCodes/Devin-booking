@@ -6,7 +6,6 @@ use App\Filament\Resources\ProcessedTransactionResource\Pages;
 use App\Models\Booking;
 use App\Models\ProcessedTransaction;
 use App\Services\BookingPayments;
-use App\Support\Czech;
 use Filament\Actions\Action;
 use Filament\Forms;
 use Filament\Notifications\Notification;
@@ -76,7 +75,7 @@ class ProcessedTransactionResource extends Resource
                 Tables\Columns\TextColumn::make('amount')
                     ->label('Částka')
                     ->sortable()
-                    ->formatStateUsing(fn (int $state): string => Czech::money($state))
+                    ->formatStateUsing(fn (ProcessedTransaction $record): string => $record->formattedAmount())
                     ->alignment('right'),
 
                 Tables\Columns\TextColumn::make('paid_on')
@@ -138,7 +137,7 @@ class ProcessedTransactionResource extends Resource
                     ->icon('heroicon-o-link')
                     ->visible(fn (ProcessedTransaction $record): bool => $record->status !== ProcessedTransaction::PROCESSED && $record->amount > 0)
                     ->modalHeading('Přiřadit platbu k rezervaci')
-                    ->modalDescription(fn (ProcessedTransaction $record): string => Czech::money($record->amount).' se přičte k zaplacené částce. Host dostane e-mail, pokud ho má rezervace zapnutý.')
+                    ->modalDescription(fn (ProcessedTransaction $record): string => $record->formattedAmount().($record->isInCrowns() ? ' se přičte k zaplacené částce.' : ' není v korunách, zadejte proto částku, kterou banka připsala.').' Host dostane e-mail, pokud ho má rezervace zapnutý.')
                     ->schema([
                         Forms\Components\Select::make('booking_id')
                             ->label('Rezervace')
@@ -152,9 +151,15 @@ class ProcessedTransactionResource extends Resource
                                 ->latest('start_date')->limit(20)->get()
                                 ->mapWithKeys(fn (Booking $booking) => [$booking->id => static::describe($booking)])->all())
                             ->getOptionLabelUsing(fn ($value): ?string => ($booking = Booking::find($value)) ? static::describe($booking) : null),
+
+                        Forms\Components\TextInput::make('crowns')
+                            ->label('Částka v korunách')
+                            ->integer()->required()->minValue(1)->maxValue(10_000_000)
+                            ->suffix('Kč')
+                            ->hidden(fn (ProcessedTransaction $record): bool => $record->isInCrowns()),
                     ])
                     ->action(function (ProcessedTransaction $record, array $data, BookingPayments $payments): void {
-                        $payments->assign($record, Booking::findOrFail($data['booking_id']));
+                        $payments->assign($record, Booking::findOrFail($data['booking_id']), isset($data['crowns']) ? (int) $data['crowns'] : null);
                         Notification::make()->success()->title('Platba je připsaná k rezervaci')->send();
                     }),
 

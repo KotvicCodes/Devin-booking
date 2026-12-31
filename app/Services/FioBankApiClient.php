@@ -24,6 +24,13 @@ class FioBankApiClient
         return filled(config('services.fio_bank.token')) && $this->importFrom() !== null;
     }
 
+    /** Somebody wants the import, but a value is missing or the date is not YYYY-MM-DD, so it never runs. */
+    public function isMisconfigured(): bool
+    {
+        return ! $this->isConfigured()
+            && (filled(config('services.fio_bank.token')) || filled(config('services.fio_bank.import_from')));
+    }
+
     /**
      * Payments before this day are never imported. There is no default on purpose: the first run
      * would otherwise add payments again that an admin had already entered by hand.
@@ -32,7 +39,13 @@ class FioBankApiClient
     {
         $date = (string) config('services.fio_bank.import_from');
 
-        return Carbon::hasFormat($date, 'Y-m-d') ? Carbon::parse($date)->startOfDay() : null;
+        if (! Carbon::hasFormat($date, 'Y-m-d')) {
+            return null;
+        }
+
+        $from = Carbon::parse($date)->startOfDay();
+
+        return $from->toDateString() === $date ? $from : null; // February 30 would quietly become March 2
     }
 
     /**

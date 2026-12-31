@@ -12,16 +12,22 @@ use App\Models\Booking;
 use App\Services\PaymentInstructions;
 use App\Services\SystemStatus;
 use App\Settings\GeneralSettings;
+use App\Support\AdminAlert;
 use App\Support\CrashReporter;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\SendQueuedMailable;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\View\ViewException;
+use Monolog\Formatter\LineFormatter;
 use Monolog\Handler\TestHandler;
 use RuntimeException;
 use Symfony\Component\Mailer\Exception\TransportException;
@@ -113,8 +119,52 @@ class EmailsTest extends TestCase
         Artisan::call('queue:work', ['--stop-when-empty' => true, '--sleep' => 0]);
 
         $messages = Mail::mailer()->getSymfonyTransport()->messages();
+        $this->assertCount(2, $messages); // the waiting confirmation and the current state of the booking
+        foreach ($messages as $message) {
+            $this->assertSame(['right@example.com'], array_map(fn ($to) => $to->getAddress(), $message->getEnvelope()->getRecipients()));
+        }
+    }
+
+    public function test_guest_with_a_corrected_or_added_address_gets_the_payment_details(): void
+    {
+        $typo = $this->booking(['customer_email' => 'typo@example.com']);
+        $missing = $this->booking(['customer_email' => null]);
+        Mail::fake();
+
+        $typo->fresh()->update(['customer_email' => 'right@example.com']);
+        $missing->fresh()->update(['customer_email' => 'added@example.com', 'send_confirmation_email' => true]);
+        $typo->fresh()->update(['customer_email' => null]);
+
+        Mail::assertQueuedCount(2);
+        foreach (['right@example.com', 'added@example.com'] as $address) {
+            Mail::assertQueued(BookingUpdated::class, fn ($mail) => $mail->hasTo($address) && str_contains($mail->render(), '19-2000145399/0800'));
+        }
+    }
+
+    public function test_corrected_address_of_a_cancelled_booking_gets_the_cancellation(): void
+    {
+        $booking = $this->booking(['customer_email' => 'typo@example.com']);
+        $booking->fresh()->update(['status' => Booking::CANCELLED]);
+        Mail::fake();
+
+        $booking->fresh()->update(['admin_notes' => 'Volal host.']);
+        $booking->fresh()->update(['customer_email' => 'right@example.com']);
+
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(BookingCancelled::class, fn ($mail) => $mail->hasTo('right@example.com'));
+    }
+
+    public function test_alert_that_cannot_be_queued_is_replaced_by_a_crash_notice(): void
+    {
+        Cache::store('file')->flush();
+        config(['queue.default' => 'database', 'queue.connections.database.table' => 'missing', 'mail.crash_emails' => ['admin@example.com']]);
+
+        AdminAlert::send('Import selhal', ['Banka neodpovídá.'], onceKey: 'test');
+
+        $messages = Mail::mailer()->getSymfonyTransport()->messages();
         $this->assertCount(1, $messages);
-        $this->assertSame(['right@example.com'], array_map(fn ($to) => $to->getAddress(), $messages[0]->getEnvelope()->getRecipients()));
+        $this->assertStringContainsString('Neodeslané upozornění: Import selhal', $messages[0]->getOriginalMessage()->getSubject());
+        $this->assertFalse(Cache::has('admin-alert:test')); // the next run may try again
     }
 
     public function test_guest_email_survives_an_hour_without_the_mail_server(): void
@@ -162,6 +212,23 @@ class EmailsTest extends TestCase
         });
     }
 
+    public function test_email_that_will_be_tried_again_is_not_a_crash(): void
+    {
+        Cache::store('file')->flush();
+        config(['queue.default' => 'database', 'mail.crash_emails' => ['admin@example.com'], 'mail.default' => 'smtp', 'mail.mailers.smtp.host' => '127.0.0.1', 'mail.mailers.smtp.port' => 1]);
+        $this->booking();
+        $this->app->detectEnvironment(fn () => 'production');
+        $sending = [];
+        Event::listen(MessageSending::class, function (MessageSending $event) use (&$sending) {
+            $sending[] = $event->message->getTo()[0]->getAddress();
+        });
+
+        Artisan::call('queue:work', ['--once' => true, '--sleep' => 0]);
+
+        $this->assertSame(['guest@example.com'], $sending);
+        $this->assertSame(1, DB::table('jobs')->count());
+    }
+
     public function test_refused_email_is_logged_without_the_address(): void
     {
         $log = new TestHandler;
@@ -172,6 +239,23 @@ class EmailsTest extends TestCase
         $this->assertCount(1, $log->getRecords());
         $this->assertStringContainsString('"550": <[e-mail]> user unknown', $log->getRecords()[0]->context['reason']);
         $this->assertStringNotContainsString('guest@example.com', json_encode($log->getRecords()));
+    }
+
+    public function test_failed_query_is_logged_without_its_values_even_from_a_template(): void
+    {
+        $log = new TestHandler;
+        Log::getLogger()->pushHandler($log);
+
+        try {
+            Blade::render('{{ DB::select("select * from missing_table where customer_email = ?", ["guest@example.com"]) }}');
+            $this->fail('The query must fail.');
+        } catch (ViewException $exception) {
+            report($exception);
+        }
+
+        $this->assertCount(1, $log->getRecords());
+        $this->assertSame('select * from missing_table where customer_email = ?', $log->getRecords()[0]->context['sql']);
+        $this->assertStringNotContainsString('guest@example.com', (new LineFormatter)->format($log->getRecords()[0]));
     }
 
     private function booking(array $attributes = []): Booking

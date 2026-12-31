@@ -12,7 +12,7 @@ Route::get('/', function () {
 
 // The link is signed without the host name, so it also works behind the reverse proxy.
 Route::get('/rezervace/{booking}', BookingStatusController::class)
-    ->middleware(['signed:relative', 'throttle:60,1'])
+    ->middleware(['signed:relative', 'throttle:booking-status'])
     ->name('booking.status');
 
 // Availability api

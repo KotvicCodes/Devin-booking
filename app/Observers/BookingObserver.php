@@ -21,6 +21,7 @@ class BookingObserver
     private const ANNOUNCED = [
         'status', 'start_date', 'end_date', 'total_price', 'deposit_amount', 'payment_due_at', 'reserve_whole',
         'graduate_count', 'student_count', 'child_count', 'external_count', 'dog_count',
+        'customer_email', // nothing sent to the old address may have reached the guest
     ];
 
     public function created(Booking $booking): void
@@ -37,7 +38,7 @@ class BookingObserver
             && $booking->paid_amount > (int) ($booking->getPrevious()['paid_amount'] ?? 0);
 
         $mail = match (true) {
-            $booking->status === Booking::CANCELLED => $booking->wasChanged('status') ? new BookingCancelled($booking) : null,
+            $booking->status === Booking::CANCELLED => $booking->wasChanged(['status', 'customer_email']) ? new BookingCancelled($booking) : null,
             // Without a deposit there is nothing to thank for, for example when the stay became free.
             $booking->wasChanged('status') && $booking->status === Booking::DEPOSIT_PAID && $booking->deposit_amount > 0 => new DepositFullReceived($booking),
             $paymentArrived && $booking->remainingDeposit() > 0 => new DepositUnderpaid($booking),

@@ -12,6 +12,9 @@ class SystemDocumentation extends Page
     // Defines the text label in the sidebar
     protected static ?string $navigationLabel = 'Návod k systému';
 
+    // Shown in the browser tab
+    protected static ?string $title = 'Návod k systému';
+
     // Sets the title displayed at the top of the page
     protected ?string $heading = 'Příručka administrátora a logika systému';
 

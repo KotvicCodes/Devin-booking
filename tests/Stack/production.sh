@@ -69,12 +69,14 @@ for _ in $(seq 30); do
 done
 [ -n "$backup" ] || fail 'There is no backup'
 [ "$(stat -c %a "$backup")" = 600 ] || fail 'Other users can read the backup'
+sudo touch backups/backup-interrupted.sql.gz.part
 docker compose restart backup # makes a new backup, this time with the booking in it
 for _ in $(seq 60); do
     backup=$(sudo sh -c 'ls backups/backup-*.sql.gz' | tail -n 1)
     if sudo gzip -dc "$backup" | grep -q 'Smoke Test'; then break; fi
     sleep 1
 done
+if sudo test -e backups/backup-interrupted.sql.gz.part; then fail 'An interrupted backup was not deleted'; fi
 docker compose exec -T app php artisan tinker --execute 'App\Models\Booking::query()->delete(); echo App\Models\Booking::count();' | grep -qx 0
 sudo gzip -dc "$backup" | docker compose exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE"'
 [ "$(artisan tinker --execute 'echo App\Models\Booking::count();' | tail -n 1)" = 1 ] || fail 'The restored database has no booking'

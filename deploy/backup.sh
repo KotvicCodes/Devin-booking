@@ -4,6 +4,9 @@
 set -uo pipefail
 umask 077
 
+# A dump interrupted by a restart stays behind unfinished, and nothing else would ever delete it.
+rm -f /backups/backup-*.sql.gz.part
+
 while true; do
     file="/backups/backup-$(date +%F-%H%M%S).sql.gz"
 

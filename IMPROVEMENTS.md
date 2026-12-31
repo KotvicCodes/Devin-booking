@@ -55,6 +55,14 @@ handling, and Fio payment import. It runs as a Docker Compose stack (`app`, `que
 | 19 | Guest e-mails were given up after a mail outage of two minutes, and a retry used the old address | They are retried for over an hour and always go to the address the booking has now |
 | 20 | A long stay made the availability check take seconds while other guests waited for its lock | One pass over arrivals and departures |
 | 21 | Made-up booking links told which booking numbers exist | The signature is checked before the booking is looked up |
+| 22 | A free booking that later got a price was confirmed without its deposit | It goes back to unpaid and gets a deadline, unless the deposit has been paid |
+| 23 | A payment in euros was credited as the same number of crowns | The currency of each transaction is stored. Other currencies wait for an administrator, who enters the amount in crowns. |
+| 24 | Crash notices came for problems that were already handled: a failed import or health check and every retried e-mail | They are reported once, by the message meant for them |
+| 25 | A failed database query inside a page wrote guest data into the log | The values of the query are left out however deep the error is wrapped |
+| 26 | IP addresses and browsers of visitors were in the `sessions` table and so in every backup | They are not stored |
+| 27 | After a corrected e-mail address the guest never got the booking | A changed address gets the current state of the booking |
+| 28 | A bank import with only a token or only a start date was silently off | The system health page and the morning check warn about it |
+| 29 | Unfinished dumps of interrupted backups stayed on the disk with guest data | The backup service deletes them when it starts |
 
 Meilisearch was never used and is gone.
 

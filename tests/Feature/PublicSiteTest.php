@@ -81,6 +81,18 @@ class PublicSiteTest extends TestCase
         $this->get($url)->assertForbidden();
     }
 
+    public function test_forwarded_link_works_and_an_expired_one_says_so_in_czech(): void
+    {
+        $booking = $this->makeBooking(['start_date' => today()->addDays(10), 'end_date' => today()->addDays(12)]);
+        $url = $booking->statusUrl();
+
+        $this->get($url.'&fbclid=abc&utm_source=newsletter')->assertOk();
+        $this->get($url.'&booking=5')->assertForbidden();
+
+        $this->travelTo($booking->end_date->copy()->addDays(3));
+        $this->get($url)->assertForbidden()->assertSee('Odkaz už neplatí')->assertDontSee('Invalid signature');
+    }
+
     public function test_pages_refuse_third_party_content(): void
     {
         $response = $this->get('/')->assertOk()->assertHeader('X-Frame-Options', 'DENY');

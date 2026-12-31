@@ -94,6 +94,7 @@
     "Introduction": "Úvod",
     "Invalid filename.": "Neplatný název souboru.",
     "Invalid JSON was returned from the route.": "Z trasy byl vrácen neplatný JSON.",
+    "Invalid signature.": "Odkaz už neplatí nebo není celý. Podívejte se prosím do nejnovějšího e-mailu o rezervaci.",
     "Invalid SSL Certificate": "Neplatný certifikát SSL",
     "length": "délka",
     "Length Required": "Požadovaná délka",

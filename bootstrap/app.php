@@ -17,6 +17,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
 
+        // Messengers and mail services add these to a forwarded link, which must not break its signature.
+        $middleware->validateSignatures(except: ['fbclid', 'gclid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']);
+
         // Check the link before looking the booking up, or a made-up link would tell which bookings exist.
         $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: ValidateSignature::class);
     })

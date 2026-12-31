@@ -6,7 +6,10 @@ use App\Models\Booking;
 use App\Settings\GeneralSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Middleware\TrustProxies;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Tests\TestCase;
 
@@ -95,6 +98,25 @@ class PublicSiteTest extends TestCase
         TrustProxies::at('*');
         $this->get('/_ip', ['X-Forwarded-For' => '203.0.113.9'])->assertContent('203.0.113.9');
         TrustProxies::at([]);
+    }
+
+    public function test_address_and_browser_of_visitors_are_not_stored(): void
+    {
+        config(['session.driver' => 'database']);
+        $visitor = ['REMOTE_ADDR' => '203.0.113.9', 'HTTP_USER_AGENT' => 'Recognisable Browser'];
+        $url = $this->makeBooking(['start_date' => today()->addDays(10), 'end_date' => today()->addDays(12)])->statusUrl();
+
+        $this->withServerVariables($visitor)->get($url)->assertOk();
+
+        $session = DB::table('sessions')->first();
+        $this->assertNotNull($session);
+        $this->assertSame([null, null], [$session->ip_address, $session->user_agent]);
+
+        // Rate limits end up in the same database.
+        foreach (['availability', 'booking-status'] as $limiter) {
+            $limit = RateLimiter::limiter($limiter)(Request::create('/', server: $visitor));
+            $this->assertSame(hash_hmac('sha256', '203.0.113.9', config('app.key')), $limit->key);
+        }
     }
 
     private function makeBooking(array $attributes, string $status = 'pending'): Booking

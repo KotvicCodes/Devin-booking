@@ -5,6 +5,7 @@ namespace App\Livewire;
 use App\Models\Booking;
 use App\Services\Availability;
 use App\Settings\GeneralSettings;
+use App\Support\Visitor;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -134,8 +135,7 @@ class BookingForm extends Component
     {
         $this->resetErrorBag('throttle');
 
-        // Kept only as a fingerprint, because the cache table ends up in the backups.
-        $ip = hash_hmac('sha256', request()->ip() ?? 'unknown', (string) config('app.key'));
+        $ip = Visitor::fingerprint(request());
         $this->customer_email = trim($this->customer_email);
         $email = strtolower($this->customer_email);
 

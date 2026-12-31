@@ -99,6 +99,7 @@ final class FioPaymentImporter
                     'transaction_id' => $result['id'],
                     'variable_symbol' => $result['variable_symbol'],
                     'amount' => $result['amount'],
+                    'currency' => $currency,
                     'paid_on' => $result['paid_on'],
                     'status' => ProcessedTransaction::UNMATCHED,
                     'notes' => $problem,

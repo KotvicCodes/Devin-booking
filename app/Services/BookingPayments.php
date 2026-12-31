@@ -34,19 +34,31 @@ final class BookingPayments
         return $this->credit($booking, $amount, 'MANUAL-'.Str::ulid(), $paidOn, 'Zapsáno ručně v administraci.');
     }
 
-    /** Gives an unmatched bank payment to the booking an admin picked. */
-    public function assign(ProcessedTransaction $transaction, Booking $booking): Booking
+    /**
+     * Gives an unmatched bank payment to the booking an admin picked.
+     *
+     * @param  ?int  $crowns  what the bank paid out; needed only for a payment in another currency
+     */
+    public function assign(ProcessedTransaction $transaction, Booking $booking, ?int $crowns = null): Booking
     {
-        return $this->add($booking, $transaction->amount, $transaction);
+        if ($transaction->isInCrowns()) {
+            return $this->add($booking, $transaction->amount, $transaction);
+        }
+
+        if ($crowns === null) {
+            throw new InvalidArgumentException('A payment in another currency needs its value in crowns.');
+        }
+
+        return $this->add($booking, $crowns, $transaction, "Přijato {$transaction->formattedAmount()}, přepočteno na koruny.");
     }
 
-    private function add(Booking $booking, int $amount, ProcessedTransaction $transaction): Booking
+    private function add(Booking $booking, int $amount, ProcessedTransaction $transaction, ?string $note = null): Booking
     {
         if ($amount <= 0) {
             throw new InvalidArgumentException('A payment must be a positive amount.');
         }
 
-        $booking = DB::transaction(function () use ($booking, $amount, $transaction) {
+        $booking = DB::transaction(function () use ($booking, $amount, $transaction, $note) {
             $booking = Booking::query()->lockForUpdate()->findOrFail($booking->getKey());
 
             if ($transaction->exists) {
@@ -61,7 +73,9 @@ final class BookingPayments
                 'booking_id' => $booking->id,
                 'variable_symbol' => $transaction->variable_symbol ?: $booking->variable_symbol,
                 'amount' => $amount,
+                'currency' => 'CZK',
                 'status' => ProcessedTransaction::PROCESSED,
+                'notes' => $note ?? $transaction->notes,
             ])->save();
 
             $booking->paid_amount += $amount;

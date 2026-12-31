@@ -109,7 +109,7 @@
                         <li>výše požadované zálohy se počítá podle procenta v Obecném nastavení,</li>
                         <li>hotovost a platby bez automatického importu zapisujte tlačítkem <strong>Zapsat platbu</strong>, částka se přičte k už zaplacené,</li>
                         <li>platby stažené z Fio banky ručně nezapisujte, započítaly by se dvakrát,</li>
-                        <li>platby bez správného variabilního symbolu najdete v části <strong>Přijaté platby</strong>, kde je přiřadíte k rezervaci,</li>
+                        <li>platby bez správného variabilního symbolu najdete v části <strong>Přijaté platby</strong>, kde je přiřadíte k rezervaci. U platby v jiné měně zadáte částku v korunách,</li>
                         <li>jakmile tato částka dosáhne požadovaného minima, stav se automaticky změní na
                             <strong>Záloha zaplacena</strong>.
                         </li>

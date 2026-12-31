@@ -192,6 +192,27 @@ class FioPaymentImportTest extends TestCase
         $this->assertSame(1280, $booking->fresh()->paid_amount);
     }
 
+    public function test_payment_in_another_currency_is_credited_with_its_value_in_crowns(): void
+    {
+        $booking = $this->booking();
+        $this->bankReturns([$this->movement(1, 50, $booking->variable_symbol, currency: 'EUR')]);
+        $this->artisan('bookings:process-fio-payments');
+        $payment = ProcessedTransaction::sole();
+        $this->actingAs(User::factory()->create(['can_manage_financials' => true]));
+
+        Livewire::test(ListProcessedTransactions::class)
+            ->assertTableColumnFormattedStateSet('amount', "50\u{00A0}EUR", $payment)
+            ->callTableAction('assign', $payment, ['booking_id' => $booking->id])
+            ->assertHasTableActionErrors(['crowns']);
+        $this->assertSame(0, $booking->fresh()->paid_amount);
+
+        Livewire::test(ListProcessedTransactions::class)
+            ->callTableAction('assign', $payment, ['booking_id' => $booking->id, 'crowns' => 1280])
+            ->assertHasNoTableActionErrors();
+        $this->assertSame([1280, 'deposit_paid'], [$booking->fresh()->paid_amount, $booking->fresh()->status]);
+        $this->assertSame([1280, 'CZK', "Přijato 50\u{00A0}EUR, přepočteno na koruny."], [$payment->fresh()->amount, $payment->fresh()->currency, $payment->fresh()->notes]);
+    }
+
     public function test_simulated_payment_command_uses_the_same_path(): void
     {
         $booking = $this->booking();

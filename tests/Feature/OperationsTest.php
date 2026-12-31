@@ -136,6 +136,23 @@ class OperationsTest extends TestCase
         }
     }
 
+    public function test_upgrade_recognises_waiting_payments_in_another_currency(): void
+    {
+        $migration = require database_path('migrations/2026_12_31_000000_add_currency_to_processed_transactions_table.php');
+
+        try {
+            $migration->down();
+            foreach (['T-1' => 'Platba je v jiné měně (EUR).', 'T-2' => 'Platba nemá variabilní symbol.', 'T-3' => null] as $id => $note) {
+                DB::table('processed_transactions')->insert(['transaction_id' => $id, 'variable_symbol' => '', 'amount' => 50, 'status' => 'unmatched', 'notes' => $note]);
+            }
+            $migration->up();
+
+            $this->assertSame(['EUR', 'CZK', 'CZK'], DB::table('processed_transactions')->orderBy('transaction_id')->pluck('currency')->all());
+        } finally {
+            DB::table('processed_transactions')->delete(); // changing the schema commits the test transaction
+        }
+    }
+
     public function test_recorded_payment_confirms_the_booking_and_leaves_a_trace(): void
     {
         $this->actingAs(User::factory()->create(['is_super_admin' => true]));
